@@ -4,10 +4,9 @@ A Python command-line app that answers questions about a local collection of HTM
 
 ## Checkpoint 6.1 audit
 
-Follow the installation instructions below first. No API key is needed for these checks.
+Follow the installation instructions below first. The offline probes require no API key.
 
 ~~~sh
-python -m unittest discover -s tests -v
 python -m evaluations.probes
 ~~~
 

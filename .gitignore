@@ -1,0 +1,22 @@
+# Python bytecode and tool caches
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environment and credentials
+.venv/
+.env
+.env.local
+
+# Local indexes and evaluation results
+/.chroma/
+/results/
+
+# macOS metadata
+.DS_Store
+
+# Local Wikipedia HTML
+/data/Wikipedia/
