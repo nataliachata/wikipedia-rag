@@ -1,0 +1,64 @@
+"""Run paired comparisons with one shared lookup per question."""
+from types import SimpleNamespace
+from rag_app import agent, retrieval
+from rag_app.scope import COVERAGE_REPLY, is_inventory_request
+from .trace import Trace
+
+
+def tools(index, corpus, current):
+    # Each phase joins its worker threads before the next phase starts.
+    def measured_call(stage, fn, kind="search"):
+        return lambda *args: current().wrap(stage, fn, kind)(*args)
+
+    *parts, embeddings = index
+    measured = SimpleNamespace(embed_query=measured_call("embed", embeddings.embed_query, "embedding"))
+    args = (*parts, measured)
+    search = measured_call("retrieve", lambda q: retrieval.retrieve(q, *args))
+    article = measured_call("article", retrieval.build_article_search(*args))
+    linked = measured_call("linked", retrieval.build_linked_search(*args, html_dir=corpus))
+    return search, article, linked
+
+
+def capture(case, passages, index, corpus, router, model):
+    record = {"case": case, "passages": {}, "paths": {}}
+    active = shared = Trace()
+    try:
+        q = case["question"]
+        if is_inventory_request(q):
+            route, queries, hits = "corpus_coverage", [], []
+        else:
+            search, article, linked = tools(index, corpus, lambda: active)
+            route, queries, hits = agent.initial_lookup(shared.model("route", router), q, search, search(q))
+        record.update(route=route, queries=queries, initial_hits=hits)
+        if route == "corpus_coverage":
+            record["status"] = "manual_review"
+            record["answer"] = COVERAGE_REPLY
+            return record
+    except Exception as error:
+        record.update(status="error", error=type(error).__name__)
+        return record
+    finally:
+        record["shared"] = shared.finish()
+
+    for mode in ("baseline", "agent"):
+        path = record["paths"][mode] = {"decision": {}}
+        active = trace = Trace()
+        try:
+            writer = trace.model("answer", model)
+            if mode == "baseline":
+                final = hits
+                response = agent.answer(writer, q, retrieval.build_evidence(hits, passages))
+            else:
+                graph = agent.build_agent_graph(writer, passages, article, linked,
+                    checker=trace.model("check", model), observe=path["decision"].update)
+                result = graph.invoke(dict(question=q, hits=hits, executed=queries))
+                response, final = result["response"], result["hits"]
+                path["follow_up"] = result.get("searches", [])
+            path.update(answer=response, hits=final)
+            record["passages"].update({label: passages[label] for label, _ in final})
+        except Exception as error:
+            path["error"] = type(error).__name__
+        finally:
+            path["metrics"] = trace.finish()
+    record["status"] = "partial" if any("error" in p for p in record["paths"].values()) else "complete"
+    return record

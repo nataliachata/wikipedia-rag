@@ -5,6 +5,7 @@ import json
 from pathlib import Path, PurePosixPath
 
 from .agent import answer, build_agent_graph, check_api_key, initial_lookup, make_llm
+from .scope import is_inventory_request
 from .retrieval import (
     build_article_search, build_evidence, build_linked_search, load_index, retrieve,
 )
@@ -54,7 +55,10 @@ def evaluate(cases, passages, search, model, judge_model, graph):
     results = []
     for case in cases:
         question = case["question"]
-        route, queries, hits = initial_lookup(judge_model, question, search, search(question))
+        if is_inventory_request(question):
+            route = "corpus_coverage"
+        else:
+            route, queries, hits = initial_lookup(judge_model, question, search, search(question))
         if case.get("manual_review") or route == "corpus_coverage":
             results.append({"id": case["id"], "route": route, "status": "manual_review"})
             continue

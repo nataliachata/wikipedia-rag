@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 
 from .indexing import build_index
+from .scope import COVERAGE_REPLY, is_inventory_request
 
 
 def ask(args, api_key):
@@ -23,7 +24,7 @@ def ask(args, api_key):
     route, queries, hits = initial_lookup(router, args.question, search, search(args.question))
     print(f"Route: {route}")
     if route == "corpus_coverage":
-        print("This app answers from retrieved passages. Collection-wide counts require a corpus scan.")
+        print(COVERAGE_REPLY)
         return
     if args.baseline:
         print(answer(llm, args.question, build_evidence(hits, passages)))
@@ -57,6 +58,11 @@ def main():
         logging.getLogger("rag_app.agent").addHandler(logging.StreamHandler())
     if args.command == "ask" and not args.question.strip():
         parser.error("Enter a question.")
+
+    if args.command == "ask" and is_inventory_request(args.question):
+        print("Route: corpus_coverage")
+        print(COVERAGE_REPLY)
+        return
 
     from .agent import check_api_key
 
