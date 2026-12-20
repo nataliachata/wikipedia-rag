@@ -5,7 +5,7 @@ from rag_app.scope import COVERAGE_REPLY, is_inventory_request
 from .trace import Trace
 
 
-def tools(index, corpus, current):
+def tools(index, corpus, current, adaptive):
     # Each phase joins its worker threads before the next phase starts.
     def measured_call(stage, fn, kind="search"):
         return lambda *args: current().wrap(stage, fn, kind)(*args)
@@ -13,22 +13,26 @@ def tools(index, corpus, current):
     *parts, embeddings = index
     measured = SimpleNamespace(embed_query=measured_call("embed", embeddings.embed_query, "embedding"))
     args = (*parts, measured)
-    search = measured_call("retrieve", lambda q: retrieval.retrieve(q, *args))
+    search = measured_call("retrieve", lambda q: retrieval.retrieve(q, *args, limit=None if adaptive else retrieval.TOP_K))
     article = measured_call("article", retrieval.build_article_search(*args))
     linked = measured_call("linked", retrieval.build_linked_search(*args, html_dir=corpus))
     return search, article, linked
 
 
-def capture(case, passages, index, corpus, router, model):
+def capture(case, passages, index, corpus, router, model, *, adaptive=False):
     record = {"case": case, "passages": {}, "paths": {}}
+    reserve = []
     active = shared = Trace()
     try:
         q = case["question"]
         if is_inventory_request(q):
             route, queries, hits = "corpus_coverage", [], []
         else:
-            search, article, linked = tools(index, corpus, lambda: active)
-            route, queries, hits = agent.initial_lookup(shared.model("route", router), q, search, search(q))
+            search, article, linked = tools(index, corpus, lambda: active, adaptive)
+            route, queries, hits = agent.initial_lookup(shared.model("route", router), q, search, search(q),
+                reserve=reserve if adaptive else None)
+            if adaptive:
+                record["reserve"] = reserve
         record.update(route=route, queries=queries, initial_hits=hits)
         if route == "corpus_coverage":
             record["status"] = "manual_review"
@@ -49,10 +53,17 @@ def capture(case, passages, index, corpus, router, model):
                 final = hits
                 response = agent.answer(writer, q, retrieval.build_evidence(hits, passages))
             else:
+                def observe(**decision):
+                    path["decision"] = decision
+                    if adaptive:
+                        path.setdefault("checks", []).append(decision)
+
                 graph = agent.build_agent_graph(writer, passages, article, linked,
-                    checker=trace.model("check", model), observe=path["decision"].update)
+                    checker=trace.model("check", model), observe=observe, reserve=reserve)
                 result = graph.invoke(dict(question=q, hits=hits, executed=queries))
                 response, final = result["response"], result["hits"]
+                if adaptive:
+                    path["expanded_hits"] = reserve[:retrieval.TOP_K] if len(path["checks"]) > 1 else []
                 path["follow_up"] = result.get("searches", [])
             path.update(answer=response, hits=final)
             record["passages"].update({label: passages[label] for label, _ in final})

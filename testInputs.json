@@ -1,0 +1,101 @@
+[
+  {
+    "id": 1,
+    "type": "multi_part",
+    "question": "When did Shrek open theatrically in the United States, and what were the ceremony date and producer credited for its inaugural Best Animated Feature Oscar?",
+    "grading_notes": "Use the U.S. theatrical release, not the April premiere. The award ceremony date is in the award article's History text and the producer in its first winner row.",
+    "key_facts": [
+      "U.S. theatrical release: May 18, 2001",
+      "74th Academy Awards ceremony: March 24, 2002",
+      "Award credited to Aron Warner"
+    ],
+    "sources": [
+      "Shrek.html",
+      "Academy_Award_for_Best_Animated_Feature.html"
+    ],
+    "accepted_values": {},
+    "optional_facts": []
+  },
+  {
+    "id": 2,
+    "type": "multi_part",
+    "question": "Which agency operates both Link light rail and Sounder commuter rail in the Seattle area? In what year did Link begin serving Sea-Tac Airport, and at which Seattle station do Sounder trains share a stop with Amtrak?",
+    "grading_notes": "Combine the shared operator and station details from Seattle's transit service description with the light rail opening year from its transit history.",
+    "key_facts": [
+      "Sound Transit operates both Link light rail and Sounder commuter rail",
+      "Link light rail began serving Sea-Tac Airport in 2009",
+      "Sounder and Amtrak both stop at King Street Station"
+    ],
+    "sources": [
+      "Seattle.html"
+    ],
+    "accepted_values": {},
+    "optional_facts": []
+  },
+  {
+    "id": 3,
+    "type": "multi_part",
+    "question": "What happened to Poland in World War I and World War II, and what are the estimates for Poland's war dead in each war?",
+    "grading_notes": "Cover both wars and give at least one numerical estimate of total Polish war dead for each. Military deaths alone are not total deaths. Accept equivalent units and rounding. Each pair in wwii_deaths is a reported range. Other estimates need support from a cited passage. Attribution by name is optional. A missing optional detail never reduces completeness.",
+    "key_facts": [
+      "WWI: Poland regained independence after the war.",
+      "WWI: Give an estimate of total Polish war dead.",
+      "WWII: Germany invaded Poland and Poland was occupied.",
+      "WWII: Give an estimate of total Polish war dead."
+    ],
+    "sources": [
+      "World_War_I.html",
+      "World_War_I_casualties.html",
+      "World_War_II.html",
+      "World_War_II_casualties.html",
+      "Poland.html"
+    ],
+    "accepted_values": {
+      "wwi_deaths": [
+        640000,
+        1080000
+      ],
+      "wwii_deaths": [
+        [
+          5600000,
+          5800000
+        ],
+        [
+          5620000,
+          5820000
+        ],
+        [
+          5900000,
+          6000000
+        ]
+      ]
+    },
+    "optional_facts": [
+      "Independence followed 123 years of partition.",
+      "Germany invaded on 1 September 1939.",
+      "Germany and the Soviet Union partitioned Poland under the Molotov–Ribbentrop Pact.",
+      "Names of historians or institutions behind estimates."
+    ]
+  },
+  {
+    "id": 4,
+    "type": "multi_part",
+    "question": "In the 2023 film Barbie, who played Barbie and Ken? For each actor, give their birthplace and name a TV show they appeared in early in their career.",
+    "grading_notes": "Use the film article to identify the actors and their biographies for their birthplaces and early television roles. Accept another early TV appearance if the relevant biography supports it.",
+    "key_facts": [
+      "Margot Robbie played Barbie",
+      "Robbie was born in Dalby, Queensland",
+      "An early TV appearance by Robbie was Neighbours",
+      "Ryan Gosling played Ken",
+      "Gosling was born in London, Ontario",
+      "An early TV appearance by Gosling was The All New Mickey Mouse Club"
+    ],
+    "sources": [
+      "Barbie_(film).html",
+      "Margot_Robbie.html",
+      "Ryan_Gosling.html"
+    ],
+    "accepted_values": {},
+    "optional_facts": []
+  }
+]

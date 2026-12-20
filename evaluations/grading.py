@@ -13,11 +13,17 @@ def grade(records, model):
             answer = path["answer"]
             item = dict(id=case["id"], mode=mode, answer_sha256=sha256(answer.encode()).hexdigest(),
                         model=getattr(model, "model_name", "test"))
+            passages = record.get("passages", {})
+            evidence = {k: passages[k] for k, _ in path.get("hits", []) if k in passages}
+            details = {}
             trace = Trace()
             for name in ("strict", "lenient"):
                 try:
-                    item[name] = judge(trace.model(name, model), case, answer, strict=name=="strict")
+                    item[name] = judge(trace.model(name, model), case, answer,
+                                       strict=name == "strict", passages=evidence, details=details)
                 except Exception as error:
                     item[name] = {"error": type(error).__name__}
+            if details:
+                item["dimensions"] = details
             item["metrics"] = trace.finish()
             yield item

@@ -23,7 +23,9 @@ def inspect_answer(case, path, passages):
     return dict(source_recall=len(expected & actual)/len(expected) if expected else None,
                 cited={ref: passages[ref] for ref in refs if ref in labels},
                 unmatched=sorted(set(refs)-labels),
-                facts=[dict(target=f, passage_id=None, quote=None, supported=None, notes="")
+                accepted_values=case.get("accepted_values", {}),
+                optional_facts=case.get("optional_facts", []),
+                facts=[dict(target=f, covered=None, accurate=None, passage_id=None, quote=None, supported=None, notes="")
                        for f in case["key_facts"]])
 
 

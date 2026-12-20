@@ -18,7 +18,9 @@ python -m evaluations grade results/run-01 --out results/run-01/grades.jsonl
 | evaluations/report.py | Offline source recall, citation matching and review forms |
 | evaluations/grading.py | Reuse the existing judge on frozen answers |
 
-Read report.md first. Each runs.jsonl line holds one case, shared lookup, per-path events, answers and the passages presented to the writers. Event offsets are relative to their phase. The timer excludes index loading and tool setup, includes graph compilation for the agent, and counts logical calls rather than SDK retries. summary.json is the flat comparison. config.json captures key run settings. Edit review.json to document human judgments. A matching bracketed ID is only a pointer. Semantic support requires checking the passage. Strict and lenient grades use the same saved text, identified by its SHA-256 hash. The judge sees reference facts and the answer only.
+Read report.md first. Each runs.jsonl line holds one case, shared lookup, per-path events, answers and the passages presented to the writers. Event offsets are relative to their phase. The timer excludes index loading and tool setup, includes graph compilation for the agent, and counts logical calls rather than SDK retries. summary.json is the flat comparison. config.json captures key run settings. Edit review.json to document human judgments. A matching bracketed ID is only a pointer. Semantic support requires checking the passage. Strict and lenient grades use the same saved text, identified by its SHA-256 hash. A nonempty `accepted_values` or `optional_facts` enables per-fact grading. Use `{}` and `[]` respectively when unused. Only `key_facts` count toward the denominator. Both rubrics report `dimensions` with counts for completeness, accuracy and citation support out of all required facts. Strict passing requires all three. The judge receives only cited passages from that answer’s retrieved evidence. Python verifies quote presence and the judge assesses meaning. Legacy cases retain the original pass/fail format.
+
+To apply updated grading criteria to saved answers, add `--cases testInputs.json` to the grade command with a fresh output path. IDs and questions must match. Without this option, grading uses the original saved cases.
 
 Both evaluators require an explicit `--cases` file. Supply a JSON array with a unique `id`, `question`, `sources`, `key_facts` and `grading_notes` for each case.
 
@@ -41,6 +43,14 @@ python -m rag_app ask "When did Shrek open theatrically in the United States?" -
 
 The defaults are `data/Wikipedia` for local HTML and `.chroma/wikipedia` for the matching Chroma index. Both are ignored by Git. On a fresh checkout supply your own HTML and compatible index, or build one with `python -m rag_app index` only if needed. Indexing and asking make API calls that may incur charges. Indexing sends chunks for embedding. Asking sends queries for embedding and selected passages to the chat model. Keep your API key in `.env` or an environment variable. Set `RAG_CHAT_MODEL` to use another compatible OpenRouter chat model.
 
+## Adaptive retrieval experiment
+
+Add `--adaptive` to `python -m rag_app ask "Your question" --trace` or `python -m evaluations run --cases testInputs.json --out results/adaptive-01`. Both use paid model calls.
+
+The default agent checks five passages once. Adaptive mode keeps the remaining ranked candidates locally. For multipart queries it interleaves unique subquery results in rank order. If the first check would trigger a search, the agent adds up to five cached passages and checks once more before deciding whether to search. This can cost one extra chat call and increases writer context. The baseline always sees the original five.
+
+In adaptive evaluation records, `reserve` lists unused initial candidates in rank order, `paths.agent.expanded_hits` lists the ones added, and `paths.agent.checks` records both decisions when expansion occurs. `decision` remains the final check. Search events list the full initial candidate pools.
+
 ## How it works
 
 ```mermaid
@@ -60,7 +70,7 @@ flowchart TD
     F -->|No| A
 ```
 
-1. **Index** HTML as overlapping passages with stable article-and-chunk IDs. Store embeddings and passage text in Chroma.
+1. **Index** HTML as overlapping passages with stable article-and-chunk IDs. Store embeddings and passage text in Chroma. New indexes store visible article categories as a `categories` list on each passage when present. Category lists and hidden tags are excluded from embedding text. Inspect both with `python -m rag_app preview data/Wikipedia/Shrek.html --limit 1`.
 2. **Retrieve** using 70% normalized vector similarity and 30% normalized BM25. For multipart questions, search two to four focused subqueries and interleave their results into up to five unique passages.
 3. **Check evidence** in LangGraph. Each subquery becomes a numbered target, or the original question is the sole target. Python checks each target’s quotes against the combined evidence after normalizing whitespace.
 4. **Follow up** with at most two targeted searches in one batch. Missing targets or invalid quotes trigger linked searches when the checker supplies no usable proposal. Search a named indexed article first if specified, with a one-hop link lookup when title resolution yields no hits.

@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .retrieval import (
     OPENROUTER_BASE_URL,
+    TOP_K,
     build_evidence,
     merge_rankings,
 )
@@ -140,16 +141,20 @@ Return a JSON object with "checks" and "searches", using this shape:
 """
 
 
-def initial_lookup(llm, question, search, original_hits):
-    """Apply the Checkpoint 4.1 router to the original-question results."""
+def initial_lookup(llm, question, search, original_hits, *, reserve=None):
+    """Keep the first five identical across modes. Optionally retain unused hits."""
     route, queries = plan_lookup(llm, question)
-    if route != "multi_part":
-        return route, [question], original_hits
-
-    with ThreadPoolExecutor(max_workers=len(queries)) as pool:
-        rankings = list(pool.map(search, queries))
-    log.debug("Subquery hits: %s", dict(zip(queries, rankings)))
-    return route, [question, *queries], merge_rankings(rankings)
+    if route == "multi_part":
+        with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+            rankings = list(pool.map(search, queries))
+        log.debug("Subquery hits: %s", dict(zip(queries, rankings)))
+        ranked = merge_rankings(rankings, limit=None)
+    else:
+        ranked = original_hits
+    if reserve is not None:
+        reserve.extend(ranked[TOP_K:])
+        log.debug("Unused candidates: %s", reserve)
+    return route, [question, *queries], ranked[:TOP_K]
 
 
 def decide(llm, question, hits, passages, executed, observe=None):
@@ -269,13 +274,24 @@ class AgentState(TypedDict):
     response: NotRequired[str]
 
 
-def build_agent_graph(llm, passages, search_article, search_linked, *, checker=None, observe=None):
-    """Run the evidence check, an optional scoped search batch, and answer."""
+def build_agent_graph(llm, passages, search_article, search_linked, *,
+                      checker=None, observe=None, reserve=()):
+    """Recheck once with cached passages if available before scoped searches."""
 
     def check_evidence(state: AgentState):
-        return {"searches": decide(
-            checker or llm, state["question"], state["hits"], passages, state["executed"], observe
-        )}
+        hits = state["hits"]
+
+        def check(current):
+            return decide(checker or llm, state["question"], current, passages,
+                          state["executed"], observe)
+
+        searches = check(hits)
+        if searches and reserve:
+            extra = reserve[:TOP_K]
+            log.debug("Evidence gap. Rechecking with cached hits: %s", extra)
+            hits = hits + extra
+            searches = check(hits)
+        return {"hits": hits, "searches": searches}
 
     def next_step(state: AgentState) -> Literal["follow_up", "write_answer"]:
         return "follow_up" if state.get("searches") else "write_answer"

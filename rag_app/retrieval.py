@@ -1,5 +1,6 @@
 """Hybrid Wikipedia retrieval over a local Chroma index."""
 
+import logging
 import re
 from collections import defaultdict
 from html.parser import HTMLParser
@@ -7,6 +8,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+log = logging.getLogger(__name__)
+
 EMBED_MODEL = "openai/text-embedding-3-small"
 TOP_K = 5
 POOL = 10
@@ -40,7 +43,7 @@ def normalize(scores, distance=False):
     }
 
 
-def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=None):
+def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=None, limit=TOP_K):
     tokens = tokenize(query)
     if candidate_indices is None:
         keyword_scores = zip(labels, bm25.get_scores(tokens))
@@ -60,8 +63,11 @@ def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=N
     keyword = normalize({label: score for label, score in top_scores if score > 0})
 
     # Vector side, keyed by the SAME chunk ids
+    log.debug("Embedding query %r with %s", query, EMBED_MODEL)
+    vector_query = embeddings.embed_query(query)
+    log.debug("Dimensions: %d. Candidate passages: %d", len(vector_query), candidate_count)
     res = collection.query(
-        query_embeddings=[embeddings.embed_query(query)],
+        query_embeddings=[vector_query],
         n_results=min(POOL, candidate_count),
         include=["distances"],
         **vector_filter,
@@ -73,7 +79,11 @@ def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=N
         + VECTOR_WEIGHT * vector.get(label, 0)
         for label in keyword.keys() | vector.keys()
     }
-    return sorted(combined.items(), key=lambda item: (-item[1], item[0]))[:TOP_K]
+    hits = sorted(combined.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    log.debug("Vector distances: %s", list(zip(res["ids"][0], res["distances"][0])))
+    log.debug("BM25 scores: %s", top_scores)
+    log.debug("Hybrid results for %r: %s", query, hits)
+    return hits
 
 
 class ArticleLinks(HTMLParser):
@@ -200,14 +210,12 @@ def make_embeddings(api_key):
     )
 
 
-def load_index(index_dir, api_key):
-    """Load one wiki-* collection and build its keyword index."""
+def open_collection(index_dir):
+    """Open the existing local Wikipedia collection without an API key."""
     import chromadb
-    from rank_bm25 import BM25Okapi
 
     if not (index_dir / "chroma.sqlite3").is_file():
         raise RuntimeError(f"Index not found at {index_dir}. Run the index command first.")
-    embeddings = make_embeddings(api_key)
     client = chromadb.PersistentClient(path=str(index_dir))
     names = sorted(
         n
@@ -218,7 +226,37 @@ def load_index(index_dir, api_key):
         raise RuntimeError(
             f"Expected one wiki-* collection in the index, found {names}."
         )
-    collection = client.get_collection(name=names[0], embedding_function=None)
+    return client.get_collection(name=names[0], embedding_function=None)
+
+
+def check_embedding(index_dir, label):
+    """Search with a stored vector, independent of chat, query embedding and BM25."""
+    from math import isfinite, hypot
+
+    collection = open_collection(index_dir)
+    row = collection.get(ids=[label], include=["embeddings"])
+    if not row["ids"]:
+        raise RuntimeError(f"Unknown passage: {label}")
+    vector = row["embeddings"][0]
+    length = hypot(*vector)
+    if not isfinite(length) or not length:
+        raise RuntimeError(f"Invalid embedding for {label}")
+    print(f"{label} | dimensions={len(vector)} | length={length:.4f}")
+    result = collection.query(query_embeddings=[vector], n_results=min(TOP_K, collection.count()),
+                              include=["documents", "distances"])
+    print("Closest stored passages (lower distance is closer)")
+    for hit, distance, text in zip(result["ids"][0], result["distances"][0], result["documents"][0]):
+        print(f"{hit} | distance={distance:.5f} | {' '.join(text.split())[:100]}")
+    if not result["ids"][0] or abs(result["distances"][0][0]) > 1e-5:
+        raise RuntimeError("No near-zero match for the stored vector.")
+
+
+def load_index(index_dir, api_key):
+    """Load the collection and build its keyword index."""
+    from rank_bm25 import BM25Okapi
+
+    collection = open_collection(index_dir)
+    embeddings = make_embeddings(api_key)
 
     passages = {}
     count = collection.count()
@@ -240,7 +278,7 @@ def build_evidence(hits: list[tuple[str, float]], passages: dict[str, str]) -> s
     )
 
 
-def merge_rankings(rankings):
+def merge_rankings(rankings, *, limit=TOP_K):
     """Sample each ranking in turn, skipping duplicate passage IDs."""
     selected = {}
     for rank in range(max(map(len, rankings), default=0)):
@@ -248,6 +286,6 @@ def merge_rankings(rankings):
             if rank < len(hits):
                 label, score = hits[rank]
                 selected.setdefault(label, score)
-                if len(selected) == TOP_K:
+                if len(selected) == limit:
                     return list(selected.items())
     return list(selected.items())
