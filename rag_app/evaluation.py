@@ -87,9 +87,9 @@ def evaluate(cases, passages, search, model, judge_model, graph):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cases", type=Path, default=Path("testInputs.json"))
-    parser.add_argument("--corpus", type=Path, default=Path("sample_corpus"))
-    parser.add_argument("--index", type=Path, default=Path(".chroma"))
+    parser.add_argument("--cases", type=Path, required=True, help="Case file matching the selected corpus")
+    parser.add_argument("--corpus", type=Path, default=Path("data/Wikipedia"))
+    parser.add_argument("--index", type=Path, default=Path(".chroma/wikipedia"))
     args = parser.parse_args()
 
     try:

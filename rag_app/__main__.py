@@ -46,8 +46,8 @@ def main():
     index = commands.add_parser("index", help="Embed local HTML and build a Chroma index")
     question = commands.add_parser("ask", help="Answer using passages from the index")
     for command in (index, question):
-        command.add_argument("--corpus", type=Path, default=Path("sample_corpus"))
-        command.add_argument("--index", type=Path, default=Path(".chroma"))
+        command.add_argument("--corpus", type=Path, default=Path("data/Wikipedia"))
+        command.add_argument("--index", type=Path, default=Path(".chroma/wikipedia"))
     question.add_argument("question")
     question.add_argument("--baseline", action="store_true", help="Use initial retrieval only")
     question.add_argument("--evidence", action="store_true", help="Print the passages sent to the model")

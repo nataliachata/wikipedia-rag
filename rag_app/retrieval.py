@@ -51,7 +51,9 @@ def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=N
             return []
         candidates = [labels[i] for i in candidate_indices]
         keyword_scores = zip(candidates, bm25.get_batch_scores(tokens, candidate_indices))
-        vector_filter = {"where": {"source": {"$in": candidates}}}
+        # The capstone stores article titles in source, newer indexes use chunk IDs.
+        sources = sorted({label.rsplit("#", 1)[0] for label in candidates})
+        vector_filter = {"where": {"source": {"$in": sources + candidates}}}
         candidate_count = len(candidates)
 
     top_scores = sorted(keyword_scores, key=lambda item: item[1], reverse=True)[:POOL]

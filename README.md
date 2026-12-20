@@ -4,31 +4,23 @@ A Python command-line app that answers questions about a local collection of HTM
 
 ## Checkpoint 6.1 audit
 
-Follow the installation instructions below first. The offline probes require no API key.
+With a case file matching your local Wikipedia index, run the following **paid** steps independently. Choose a new output directory for each run. The second command only grades saved answers.
 
 ~~~sh
-python -m evaluations.probes
-~~~
-
-After indexing the sample corpus, run the following **paid** steps independently. Choose a new output directory for each run. The second command only grades saved answers.
-
-~~~sh
-python -m evaluations run --out results/sample-01
-python -m evaluations grade results/sample-01 --out results/sample-01/grades.jsonl
+python -m evaluations run --cases path/to/cases.json --out results/run-01
+python -m evaluations grade results/run-01 --out results/run-01/grades.jsonl
 ~~~
 
 | Module | Responsibility |
 |---|---|
-| evaluations/cases/audit.json | Seven sample-specific cases with expectations |
 | evaluations/runner.py | Shared lookup and paired answer generation |
 | evaluations/trace.py | Stage timing, logical chat and embedding calls, reported chat tokens |
 | evaluations/report.py | Offline source recall, citation matching and review forms |
 | evaluations/grading.py | Reuse the existing judge on frozen answers |
-| evaluations/probes.py | Reproduce controlled workflow failures |
 
 Read report.md first. Each runs.jsonl line holds one case, shared lookup, per-path events, answers and the passages presented to the writers. Event offsets are relative to their phase. The timer excludes index loading and tool setup, includes graph compilation for the agent, and counts logical calls rather than SDK retries. summary.json is the flat comparison. config.json captures key run settings. Edit review.json to document human judgments. A matching bracketed ID is only a pointer. Semantic support requires checking the passage. Strict and lenient grades use the same saved text, identified by its SHA-256 hash. The judge sees reference facts and the answer only.
 
-For the original Wikipedia index, supply matching --corpus, --index and --cases paths to run. The bundled budget expectation applies only to the sample. The original Poland and Shrek runs are absent from this archive. Do not apply the sample rubric to a larger corpus. To compare rubrics on Poland, include that case with the original expected facts and freeze one answer before grading. A fresh run cannot reproduce an earlier answer exactly.
+Both evaluators require an explicit `--cases` file. Supply a JSON array with a unique `id`, `question`, `sources`, `key_facts` and `grading_notes` for each case.
 
 ## Run locally
 
@@ -44,11 +36,10 @@ cp .env.example .env
 Set `OPENROUTER_API_KEY` in `.env`. On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` and use `Copy-Item .env.example .env`.
 
 ```sh
-python -m rag_app index
-python -m rag_app ask "Who played Barbie and Ken in the 2023 film, and where were those actors born?" --evidence --trace
+python -m rag_app ask "When did Shrek open theatrically in the United States?" --evidence --trace
 ```
 
-The sample corpus contains three short, locally authored HTML articles. Indexing and asking make API calls that may incur charges. Indexing sends chunks for embedding. Asking sends queries for embedding and selected passages to the chat model. Keep your API key in `.env` or an environment variable. Set `RAG_CHAT_MODEL` to use another compatible OpenRouter chat model.
+The defaults are `data/Wikipedia` for local HTML and `.chroma/wikipedia` for the matching Chroma index. Both are ignored by Git. On a fresh checkout supply your own HTML and compatible index, or build one with `python -m rag_app index` only if needed. Indexing and asking make API calls that may incur charges. Indexing sends chunks for embedding. Asking sends queries for embedding and selected passages to the chat model. Keep your API key in `.env` or an environment variable. Set `RAG_CHAT_MODEL` to use another compatible OpenRouter chat model.
 
 ## How it works
 
@@ -80,23 +71,15 @@ Use `--baseline` on the same question to compare initial retrieval with the agen
 ## Use your own corpus
 
 ```sh
-python -m rag_app index --corpus data/Wikipedia --index .chroma/wikipedia
-python -m rag_app ask --corpus data/Wikipedia --index .chroma/wikipedia "Your question"
+python -m rag_app index --corpus data/custom --index .chroma/custom
+python -m rag_app ask --corpus data/custom --index .chroma/custom "Your question"
 ```
 
 The corpus directory is scanned recursively for `.html` files. Keep the same corpus path for indexed questions so follow-up can resolve local links. Use a fresh index path to rebuild after changing the corpus. The app handles questions answerable from passages. Explicit inventory requests such as “How many articles are in this collection?” receive a fixed reply before API key or index setup in the CLI. Evaluation suites still initialize shared resources, but skip model and retrieval calls for matching cases. Other phrasings can reach the model router.
 
 ## Legacy 5.1 smoke test
 
-After running `python -m rag_app index`, run:
-
-```sh
-python -m rag_app.evaluation
-```
-
-The evaluator uses `testInputs.json` to compare baseline retrieval and evidence-guided follow-up on the same initial passages. The three sample questions cover multipart retrieval, a direct factual lookup, and abstention when the corpus lacks an answer. The report includes both answers, retrieved passage IDs, source recall, and strict and lenient judge verdicts. Source recall measures whether the expected articles appeared among the retrieved passages. It is reported as null for cases with no expected source.
-
-Pass `--cases`, `--corpus`, and `--index` to evaluate a different question set and index. Evaluation makes additional model calls for grading. The sample scores are a smoke check for this small corpus.
+Run `python -m rag_app.evaluation --cases path/to/cases.json` with matching cases. This paid comparison grades both answers from the same initial retrieval.
 
 ## Project layout
 
@@ -107,5 +90,4 @@ Pass `--cases`, `--corpus`, and `--index` to evaluate a different question set a
 | `rag_app/retrieval.py` | Hybrid ranking and article-scoped lookup |
 | `rag_app/agent.py` | Query routing, evidence verification, and LangGraph workflow |
 | `rag_app/evaluation.py` | Baseline comparison, source recall, and answer grading |
-| `testInputs.json` | Sample questions with expected sources and grading notes |
 
