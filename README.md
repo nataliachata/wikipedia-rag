@@ -56,9 +56,10 @@ In adaptive evaluation records, `reserve` lists unused initial candidates in ran
 ```mermaid
 flowchart TD
     Q["User question"] --> H["Hybrid search"]
-    H --> R{"Multipart question?"}
-    R -->|Yes| D["Search 2–4 subqueries and merge hits"]
-    R -->|No| E["Keep original search hits"]
+    H --> R{"Planner route?"}
+    R -->|Corpus-wide| X["Explain scan requirement and stop"]
+    R -->|Multipart| D["Search 2–4 subqueries and merge hits"]
+    R -->|Single or invalid plan| E["Keep original search hits"]
     D --> M{"Baseline mode?"}
     E --> M
     M -->|Yes| A["Write answer with passage citations"]
@@ -85,7 +86,7 @@ python -m rag_app index --corpus data/custom --index .chroma/custom
 python -m rag_app ask --corpus data/custom --index .chroma/custom "Your question"
 ```
 
-The corpus directory is scanned recursively for `.html` files. Keep the same corpus path for indexed questions so follow-up can resolve local links. Use a fresh index path to rebuild after changing the corpus. The app handles questions answerable from passages. Explicit inventory requests such as “How many articles are in this collection?” receive a fixed reply before API key or index setup in the CLI. Evaluation suites still initialize shared resources, but skip model and retrieval calls for matching cases. Other phrasings can reach the model router.
+The corpus directory is scanned recursively for `.html` files. Keep the same corpus path for indexed questions so follow-up can resolve local links. Use a fresh index path to rebuild after changing the corpus. The app handles questions answerable from passages. Every question starts with hybrid retrieval and a planner call. When the planner identifies a corpus-wide question, the CLI explains that a full scan is required. Evaluations mark it for manual review. This skips evidence checking, answer generation and grading.
 
 ## Legacy 5.1 smoke test
 

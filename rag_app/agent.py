@@ -23,6 +23,11 @@ log = logging.getLogger(__name__)
 LLM_MODEL = "openai/gpt-5.4-mini"
 TEMPERATURE = 0.2
 
+COVERAGE_REPLY = (
+    "I can answer questions about specific topics, but a complete list or total "
+    "for this collection requires a corpus scan."
+)
+
 ANSWER_SYSTEM = (
     "You are a helpful assistant. Answer the question using ONLY the provided "
     "documents, and cite supporting passage IDs in brackets. If the documents do not contain "

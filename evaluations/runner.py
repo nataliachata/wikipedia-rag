@@ -1,7 +1,6 @@
 """Run paired comparisons with one shared lookup per question."""
 from types import SimpleNamespace
 from rag_app import agent, retrieval
-from rag_app.scope import COVERAGE_REPLY, is_inventory_request
 from .trace import Trace
 
 
@@ -25,18 +24,17 @@ def capture(case, passages, index, corpus, router, model, *, adaptive=False):
     active = shared = Trace()
     try:
         q = case["question"]
-        if is_inventory_request(q):
-            route, queries, hits = "corpus_coverage", [], []
-        else:
-            search, article, linked = tools(index, corpus, lambda: active, adaptive)
-            route, queries, hits = agent.initial_lookup(shared.model("route", router), q, search, search(q),
-                reserve=reserve if adaptive else None)
-            if adaptive:
-                record["reserve"] = reserve
+        search, article, linked = tools(index, corpus, lambda: active, adaptive)
+        route, queries, hits = agent.initial_lookup(
+            shared.model("route", router), q, search, search(q),
+            reserve=reserve if adaptive else None,
+        )
+        if adaptive:
+            record["reserve"] = reserve
         record.update(route=route, queries=queries, initial_hits=hits)
         if route == "corpus_coverage":
             record["status"] = "manual_review"
-            record["answer"] = COVERAGE_REPLY
+            record["answer"] = agent.COVERAGE_REPLY
             return record
     except Exception as error:
         record.update(status="error", error=type(error).__name__)

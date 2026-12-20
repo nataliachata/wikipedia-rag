@@ -5,11 +5,10 @@ import logging
 from pathlib import Path
 
 from .indexing import build_index
-from .scope import COVERAGE_REPLY, is_inventory_request
 
 
 def ask(args, api_key):
-    from .agent import answer, build_agent_graph, initial_lookup, make_llm
+    from .agent import COVERAGE_REPLY, answer, build_agent_graph, initial_lookup, make_llm
     from .retrieval import (
         TOP_K, build_article_search, build_evidence, build_linked_search, load_index, retrieve,
     )
@@ -87,11 +86,6 @@ def main():
             logger.addHandler(logging.StreamHandler())
     if args.command == "ask" and not args.question.strip():
         parser.error("Enter a question.")
-
-    if args.command == "ask" and is_inventory_request(args.question):
-        print("Route: corpus_coverage")
-        print(COVERAGE_REPLY)
-        return
 
     try:
         if args.command == "check-embedding":
