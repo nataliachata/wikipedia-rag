@@ -1,6 +1,5 @@
 """Hybrid Wikipedia retrieval over a local Chroma index."""
 
-import logging
 import re
 from collections import defaultdict
 from html.parser import HTMLParser
@@ -8,8 +7,6 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-log = logging.getLogger(__name__)
-
 EMBED_MODEL = "openai/text-embedding-3-small"
 TOP_K = 5
 POOL = 10
@@ -63,9 +60,7 @@ def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=N
     keyword = normalize({label: score for label, score in top_scores if score > 0})
 
     # Vector side, keyed by the SAME chunk ids
-    log.debug("Embedding query %r with %s", query, EMBED_MODEL)
     vector_query = embeddings.embed_query(query)
-    log.debug("Dimensions: %d. Candidate passages: %d", len(vector_query), candidate_count)
     res = collection.query(
         query_embeddings=[vector_query],
         n_results=min(POOL, candidate_count),
@@ -80,9 +75,6 @@ def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=N
         for label in keyword.keys() | vector.keys()
     }
     hits = sorted(combined.items(), key=lambda item: (-item[1], item[0]))[:limit]
-    log.debug("Vector distances: %s", list(zip(res["ids"][0], res["distances"][0])))
-    log.debug("BM25 scores: %s", top_scores)
-    log.debug("Hybrid results for %r: %s", query, hits)
     return hits
 
 
@@ -178,23 +170,56 @@ def build_linked_search(labels, bm25, collection, embeddings, *, html_dir: Path)
             cached_links[article] = links.titles
         return cached_links[article]
 
-    def search_linked(query, initial_hits):
+    def local_links(initial_hits):
         sources = {label.split("#", 1)[0] for label, _ in initial_hits}
-        query_tokens = set(tokenize(query))
-        linked_articles = set()
         for source in sorted(sources):
             for title in links_from(source):
-                title_tokens = set(tokenize(title))
                 matches = article_titles.get(title, [])
-                if title_tokens and title_tokens <= query_tokens and len(matches) == 1:
-                    linked_articles.add(matches[0])
+                if len(matches) == 1 and matches[0] not in sources:
+                    yield title, matches[0]
+
+    def count_mentions(title, texts, words):
+        # A passage can introduce a name the question never mentions.
+        # Match whole linked titles near question words, e.g. "Ryan Gosling as Ken".
+        if len(title.split()) < 2:
+            return 0
+        pattern = re.compile(r"(?<!\w)" + re.escape(title) + r"(?!\w)")
+        mentions = 0
+        for text in texts:
+            for match in pattern.finditer(text):
+                context = text[max(0, match.start() - 30):match.end() + 30]
+                if words.intersection(tokenize(context)):
+                    mentions += 1
+        return mentions
+
+    def suggest_titles(query, initial_hits, passages=None):
+        words = set(tokenize(query))
+        texts = [passages[label].casefold() for label, _ in initial_hits] if passages else []
+        scores = {}
+        for title, article in local_links(initial_hits):
+            overlap = len(words.intersection(tokenize(title)))
+            mentions = count_mentions(title, texts, words)
+            if overlap or mentions:
+                name = PurePosixPath(article).stem.replace("_", " ")
+                # A contextual name match outranks a single shared word.
+                scores[name] = (max(overlap, 2 if mentions else 0), mentions)
+        return sorted(scores, key=lambda name: (-scores[name][0], -scores[name][1], name))[:5]
+
+    def search_linked(query, initial_hits):
+        query_tokens = set(tokenize(query))
+        linked_articles = set()
+        for title, article in local_links(initial_hits):
+            title_tokens = set(tokenize(title))
+            if title_tokens and title_tokens <= query_tokens:
+                linked_articles.add(article)
         candidates = sorted(
-            i for article in linked_articles - sources for i in article_indices[article]
+            i for article in linked_articles for i in article_indices[article]
         )
         return retrieve(
             query, labels, bm25, collection, embeddings, candidate_indices=candidates
         )
 
+    search_linked.suggest_titles = suggest_titles
     return search_linked
 
 

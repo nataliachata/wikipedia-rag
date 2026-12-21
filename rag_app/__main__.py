@@ -1,7 +1,6 @@
 """Index local HTML and ask questions from the command line."""
 
 import argparse
-import logging
 from pathlib import Path
 
 from .indexing import build_index
@@ -26,7 +25,6 @@ def ask(args, api_key):
         router, args.question, search, search(args.question),
         reserve=reserve if args.adaptive else None,
     )
-    print(f"Route: {route}")
     if route == "corpus_coverage":
         print(COVERAGE_REPLY)
         return
@@ -63,7 +61,6 @@ def main():
     mode.add_argument("--adaptive", action="store_true", help="Recheck up to five cached hits before searching again")
     mode.add_argument("--baseline", action="store_true", help="Use initial retrieval only")
     question.add_argument("--evidence", action="store_true", help="Print the passages sent to the model")
-    question.add_argument("--trace", action="store_true", help="Show routing and search decisions")
     args = parser.parse_args()
     if args.command == "preview":
         from itertools import islice
@@ -79,11 +76,6 @@ def main():
                 print("Category metadata:", ", ".join(categories) or "(none)")
             print(f"[{label}] {len(text.split())} words\n{text}\n")
         return
-    if getattr(args, "trace", False):
-        for name in ("rag_app.agent", "rag_app.retrieval"):
-            logger = logging.getLogger(name)
-            logger.setLevel(logging.DEBUG)
-            logger.addHandler(logging.StreamHandler())
     if args.command == "ask" and not args.question.strip():
         parser.error("Enter a question.")
 

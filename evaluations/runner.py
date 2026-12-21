@@ -1,4 +1,5 @@
 """Run paired comparisons with one shared lookup per question."""
+from functools import wraps
 from types import SimpleNamespace
 from rag_app import agent, retrieval
 from .trace import Trace
@@ -7,7 +8,10 @@ from .trace import Trace
 def tools(index, corpus, current, adaptive):
     # Each phase joins its worker threads before the next phase starts.
     def measured_call(stage, fn, kind="search"):
-        return lambda *args: current().wrap(stage, fn, kind)(*args)
+        @wraps(fn)
+        def measured(*args):
+            return current().wrap(stage, fn, kind)(*args)
+        return measured
 
     *parts, embeddings = index
     measured = SimpleNamespace(embed_query=measured_call("embed", embeddings.embed_query, "embedding"))

@@ -38,14 +38,14 @@ cp .env.example .env
 Set `OPENROUTER_API_KEY` in `.env`. On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` and use `Copy-Item .env.example .env`.
 
 ```sh
-python -m rag_app ask "When did Shrek open theatrically in the United States?" --evidence --trace
+python -m rag_app ask "When did Shrek open theatrically in the United States?" --evidence
 ```
 
 The defaults are `data/Wikipedia` for local HTML and `.chroma/wikipedia` for the matching Chroma index. Both are ignored by Git. On a fresh checkout supply your own HTML and compatible index, or build one with `python -m rag_app index` only if needed. Indexing and asking make API calls that may incur charges. Indexing sends chunks for embedding. Asking sends queries for embedding and selected passages to the chat model. Keep your API key in `.env` or an environment variable. Set `RAG_CHAT_MODEL` to use another compatible OpenRouter chat model.
 
 ## Adaptive retrieval experiment
 
-Add `--adaptive` to `python -m rag_app ask "Your question" --trace` or `python -m evaluations run --cases testInputs.json --out results/adaptive-01`. Both use paid model calls.
+Add `--adaptive` to `python -m rag_app ask "Your question"` or `python -m evaluations run --cases testInputs.json --out results/adaptive-01`. Both use paid model calls.
 
 The default agent checks five passages once. Adaptive mode keeps the remaining ranked candidates locally. For multipart queries it interleaves unique subquery results in rank order. If the first check would trigger a search, the agent adds up to five cached passages and checks once more before deciding whether to search. This can cost one extra chat call and increases writer context. The baseline always sees the original five.
 
