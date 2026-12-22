@@ -99,8 +99,9 @@ Each new log has a UTC timestamp. Previous runs stay in the folder, which Git ig
 Open the log in a text editor and search for `SUMMARY` to compare configurations.
 
 - **Timing** includes retrieval and answer generation. It excludes index loading and grading.
-- **Cost** shows provider-reported chat charges alongside estimates based on [reference rates](evaluations/suite.py). Missing amounts appear as `unknown`.
-- **Generation total** counts the shared lookup once. Grading costs appear separately. Embedding costs are excluded.
+- **Evaluation logs** group each question by route, baseline, and agent. Compare `routed_k5` (baseline) with `agentic_k5` (follow-ups). Each answer has its own grades, source matches, latency, call counts, and evidence passages. Raw Router and Decide replies, accepted searches, and scored hits show how the evidence changed. The summary counts passes and graded cases for each path.
+- **Comparison logs** include per-case timing and embedding counts, plus chat tokens and costs by role and model. Both tables describe the same calls. Judge usage is separate. Chat totals exclude embeddings.
+- **Reported** charges come from the provider. **Estimated** charges use [reference rates](evaluations/suite.py). Missing amounts appear as `unknown`.
 - **Privacy** — Evaluation sends questions, evidence, and answers to OpenRouter. Git ignores local logs, which include full passages. Review them before sharing.
 
 ## LLM roles

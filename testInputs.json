@@ -35,13 +35,13 @@
   {
     "id": 3,
     "type": "multi_part",
-    "question": "What happened to Poland in World War I and World War II, and what are the estimates for Poland's war dead in each war?",
-    "grading_notes": "Cover both wars and give at least one numerical estimate of total Polish war dead for each. Military deaths alone are not total deaths. Accept equivalent units and rounding. Each pair in wwii_deaths is a reported range. Other estimates need support from a cited passage. Attribution by name is optional. A missing optional detail never reduces completeness.",
+    "question": "How was Poland affected by World War I and World War II? Include at least one estimate of Polish deaths for each war and say whether it covers military deaths, civilian deaths, or both.",
+    "grading_notes": "For each war, accept any specific, supported description of how Poland was affected beyond the death toll. No particular event is required. Accept a military, civilian, or combined death estimate if the answer clearly identifies the group and the cited passage supports it. A military or civilian count alone cannot be presented as the total. The listed values are examples of totals, and each WWII pair is a range. Accept reasonable rounding and other supported estimates.",
     "key_facts": [
-      "WWI: Poland regained independence after the war.",
-      "WWI: Give an estimate of total Polish war dead.",
-      "WWII: Germany invaded Poland and Poland was occupied.",
-      "WWII: Give an estimate of total Polish war dead."
+      "WWI: Describe one effect of the war on Poland beyond the death toll.",
+      "WWI: Give a numerical estimate of Polish deaths and identify whom it covers.",
+      "WWII: Describe one effect of the war on Poland beyond the death toll.",
+      "WWII: Give a numerical estimate of Polish deaths and identify whom it covers."
     ],
     "sources": [
       "World_War_I.html",

@@ -5,7 +5,7 @@ from pathlib import Path, PurePosixPath
 
 from rag_app import agent, retrieval
 from .grading import grade
-from .logs import case_text, section, summary_text
+from .logs import comparison_summary, evaluation_summary, log_case, section, summary_text
 from .runner import capture
 
 MINI = "openai/gpt-5.4-mini"
@@ -30,7 +30,7 @@ def measure(planner, writer, *phases):
         if inputs is not None and outputs is not None and model in RATES:
             a, b = RATES[model]
             event["estimated_usd"] = (a * inputs + b * outputs) / 1_000_000
-    return dict(seconds=round(sum(p["wall_ms"] for p in phases) / 1000, 3),
+    return dict(calls=chats, seconds=round(sum(p["wall_ms"] for p in phases) / 1000, 3),
                 chat_calls=len(chats), embedding_calls=sum(p["embedding_calls"] for p in phases),
                 **{k: total(e.get(k) for e in chats) for k in
                    ("input_tokens", "output_tokens", "reported_usd", "estimated_usd")})
@@ -43,9 +43,7 @@ def summarize(rows):
                              for status in ("pass", "fail", "error", "skipped")}
                    for rubric in ("strict", "lenient")},
                 mean_seconds=round(sum(r["seconds"] for r in completed)/len(completed), 3)
-                if completed else None,
-                **{k: total(r.get(k) for r in rows) for k in
-                   ("input_tokens", "output_tokens", "reported_usd", "estimated_usd")})
+                if completed else None)
 
 
 def run(command, key, corpus, index_dir):
@@ -65,10 +63,9 @@ def run(command, key, corpus, index_dir):
     output = folder / f"{'evaluation' if paired else 'comparison'}_{stamp}.log"
     print(f"Log: {output}")
     with output.open("x", encoding="utf8") as stream:
-        section(stream, command.upper(),
+        section(stream, "RUN" if paired else "EXPERIMENT",
                 f"Cases  {len(cases)}   |   Judge  {MINI}   |   Initial passages  {retrieval.TOP_K}\n"
-                f"Corpus  {corpus}   |   Index  {index_dir}   |   Embeddings  {retrieval.EMBED_MODEL}\n"
-                "Costs cover chat only. Judge usage is separate.")
+                f"Corpus  {corpus}   |   Index  {index_dir}")
         for planner, writer in configs:
             router = agent.make_llm(key, 0, model=planner)
             model = agent.make_llm(key, model=writer)
@@ -88,22 +85,29 @@ def run(command, key, corpus, index_dir):
                            for k in ("strict", "lenient")}
                     if record["status"] == "manual_review" or case.get("manual_review"):
                         row = dict(strict="skipped", lenient="skipped")
+                    row["id"] = case["id"]
                     if "answer" in path:
-                        row.update(measure(planner, writer, record["shared"], path["metrics"]))
+                        phases = (record["shared"], path["metrics"])
+                        if paired:
+                            row["seconds"] = sum(p["wall_ms"] for p in phases) / 1000
+                            row["chat_calls"] = sum(p["chat_calls"] for p in phases)
+                        else:
+                            row.update(measure(planner, writer, *phases))
                         hits = path["hits"]
                         matches = sum(PurePosixPath(k.split("#")[0]).stem in expected for k, _ in hits)
                         row.update(source_matches=matches, passages=len(hits),
                                    follow_up_searches=len(path.get("follow_up", [])))
-                    if review:
+                    if review and not paired:
                         review["judge_usage"] = measure(MINI, MINI, review["metrics"])
                     samples.append(row)
-                    print(case["id"], mode, row["strict"], row["lenient"])
-                phases = [record["shared"]] + [path["metrics"] for path in record["paths"].values()]
-                record["generation_usage"] = measure(planner, writer, *phases)
                 record["grades"] = grades
                 record["scores"] = {mode: samples[-1] for mode, samples in rows.items()}
-                section(stream, f"QUESTION {case['id']}", case_text(record))
-            for mode, samples in rows.items():
-                summary = summary_text(mode, summarize(samples))
-                section(stream, "SUMMARY", summary)
-                print(summary)
+                log_case(stream, record, comparison=not paired)
+            if paired:
+                summary = evaluation_summary(rows)
+            else:
+                samples = rows["agent"]
+                summary = summary_text("agent", summarize(samples)) + "\n" + comparison_summary(samples)
+            section(stream, "SUMMARY", summary)
+            print(summary)
+    print(f"Full results: {output}")

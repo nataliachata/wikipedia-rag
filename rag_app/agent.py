@@ -67,11 +67,10 @@ Choose a lookup type and return one JSON object with "type" and "queries".
 
 - single: The question has one information need. Return an empty queries list.
   The system will search using the original question.
-- multi_part: Identify each distinct fact the user asks for. For two to four
-  facts, write one standalone search question per fact, even when they concern
-  the same event or article. Include the relevant names and context in each.
-  Search separately for events and death estimates. For more than four facts,
-  group only the most closely related facts to cover all requests in four searches.
+- multi_part: Prioritize separating each independently answerable fact,
+  even when several facts concern the same person, event, or time period.
+  Write one standalone search question per fact, up to four queries.
+  Include the relevant names and context in each query.
 - corpus_coverage: The question asks what the collection itself contains.
   Return an empty queries list.
 

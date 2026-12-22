@@ -1,6 +1,9 @@
 """Readable evaluation logs shared by evaluate and compare."""
+import json
 from datetime import datetime, timezone
-from textwrap import fill
+from rag_app.retrieval import TOP_K, build_evidence
+
+MODE_NAMES = {"baseline": f"routed_k{TOP_K}", "agent": f"agentic_k{TOP_K}"}
 
 
 def section(stream, heading, text):
@@ -12,45 +15,98 @@ def money(value):
     return "unknown" if value is None else f"${value:.6f}"
 
 
-def usage(metrics):
-    inputs, outputs = metrics["input_tokens"], metrics["output_tokens"]
-    return (f"Tokens in/out  {inputs if inputs is not None else 'unknown'} / "
-            f"{outputs if outputs is not None else 'unknown'}   |   "
-            f"Reported  {money(metrics['reported_usd'])}   |   "
-            f"Estimated  {money(metrics['estimated_usd'])}")
+def usage_table(calls):
+    """Group the same chat calls by role and by model."""
+    lines = ["Role or model              Calls    Input   Output   Cached     Reported    Estimated"]
+    for key in ("stage", "model"):
+        for name in dict.fromkeys(call[key] for call in calls):
+            group = [call for call in calls if call[key] == name]
+            fields = []
+            for field in ("input_tokens", "output_tokens", "cached_tokens", "reported_usd", "estimated_usd"):
+                values = [call.get(field) for call in group]
+                value = None if None in values else sum(values)
+                fields.append(money(value) if field.endswith("usd") else str(value if value is not None else "unknown"))
+            lines.append(f"{name:<26} {len(group):>5} {fields[0]:>8} {fields[1]:>8} {fields[2]:>8} "
+                         f"{fields[3]:>12} {fields[4]:>12}")
+    lines.append("Role and model rows describe the same calls. Cached tokens are part of input.")
+    return "\n".join(lines)
 
 
-def case_text(record):
-    case = record["case"]
-    lines = [case["question"], "", f"Router   {record.get('route', 'unavailable')}"]
-    for query in record.get("queries", [])[1:]:
-        lines.append(f"  - {query}")
-    initial = [label for label, _ in record.get("initial_hits", [])]
-    lines.append("Initial passages   " + ", ".join(initial))
-    if record.get("error"):
-        lines.append(f"Lookup failed   {record['error']}")
-    if record.get("answer"):
-        lines.append(record["answer"])
+def log_events(stream, trace, stage, heading):
+    for event in trace.get("events", []):
+        if event["stage"] == stage:
+            section(stream, heading, event.get("reply", event.get("error", "No reply")))
 
+
+def log_hits(stream, events, heading):
+    lines = []
+    for event in events:
+        if event["kind"] != "search":
+            continue
+        scope = event.get("article", event["stage"])
+        lines.append(f"{scope} | {event.get('query', 'Search failed')}")
+        if event.get("hits"):
+            for label, score in zip(event["hits"], event["scores"]):
+                lines.append(f"  [{label}] score={score:.4f}")
+        else:
+            lines.append("  " + event.get("error", "No hits"))
+    if lines:
+        section(stream, heading, "\n".join(lines))
+
+
+def log_decision(stream, path):
+    trace = path.get("metrics", {})
+    log_events(stream, trace, "check", "EVIDENCE CHECK RAW RESPONSE")
+    decision = path.get("decision", {})
+    lines = [f"Reason: {decision.get('reason', 'unavailable')}"]
+    for gap in decision.get("missing_facts", []):
+        lines.append(f"Missing: {gap}")
+    for query, title in path.get("follow_up", []):
+        lines.append(f"Search: {title or 'linked articles'} | {query}")
+    section(stream, "AGENT DECISION", "\n".join(lines))
+    log_hits(stream, trace.get("events", []), "FOLLOW-UP HITS")
+
+
+def log_case(stream, record, comparison):
+    label = f"Q{record['case']['id']}"
+    section(stream, label, record["case"]["question"])
+    if not comparison:
+        shared = record["shared"]
+        searches = [e for e in shared["events"] if e["kind"] == "search"]
+        log_hits(stream, searches[:1], "INITIAL HITS")
+        log_events(stream, shared, "route", "ROUTER RAW RESPONSE")
+        log_hits(stream, searches[1:], "SUBQUERY HITS")
+    queries = record.get("queries", [])
+    section(stream, f"{label} ROUTE", "Type: " + record.get("route", "unavailable") + "\nQueries:\n" +
+            "\n".join(f"  - {query}" for query in queries))
     for mode, score in record["scores"].items():
         path = record["paths"].get(mode, {})
         review = record["grades"].get(mode, {})
-        lines.extend(["", f"{mode.upper()}   |   Strict {score['strict'].upper()}   |   "
-                          f"Lenient {score['lenient'].upper()}"])
+        heading = f"{label} {mode.upper()}"
+        if not comparison:
+            heading = f"{label} {MODE_NAMES[mode]}"
+            if mode == "agent" and path:
+                log_decision(stream, path)
         if "answer" not in path:
-            lines.append(path.get("error", record["status"]))
+            message = path.get("error") or record.get("error") or record.get("answer") or record["status"]
+            section(stream, heading, message)
+            print(heading, message, flush=True)
             continue
-        lines.extend(["", path["answer"], "",
-                      f"{score['seconds']:.2f} s   |   Source matches {score['source_matches']}/{score['passages']}"
-                      f"   |   Chat calls {score['chat_calls']}   |   Follow-ups {score['follow_up_searches']}",
-                      usage(score)])
-        decision = path.get("decision", {})
-        for gap in decision.get("missing_facts", []):
-            lines.append(f"  Missing initially   {gap}")
-        for event in path["metrics"]["events"]:
-            if event["kind"] == "search":
-                lines.append(f"  Search in {event.get('article', 'linked articles')}   {event['query']}")
-                lines.append("    Found   " + (", ".join(event["hits"]) or "No passages"))
+        result = (f"Strict {score['strict'].upper()} | Lenient {score['lenient'].upper()} | "
+                  f"Source matches {score['source_matches']}/{score['passages']} | "
+                  f"Generation {score['seconds']:.2f}s | Chat calls {score['chat_calls']}")
+        if mode == "agent":
+            result += f" | Follow-ups {score['follow_up_searches']}"
+        print(heading, result, flush=True)
+        lines = [result, "", path["answer"], ""]
+        if comparison:
+            decision = path.get("decision", {})
+            for gap in decision.get("missing_facts", []):
+                lines.append(f"  Missing initially   {gap}")
+            for event in path["metrics"]["events"]:
+                if event["kind"] == "search":
+                    lines.append(f"  Search in {event.get('article', 'linked articles')}   {event['query']}")
+                    lines.append("    Found   " + (", ".join(event["hits"]) or "No passages"))
         for rubric in ("strict", "lenient"):
             verdict = review.get(rubric)
             if isinstance(verdict, dict):
@@ -64,15 +120,30 @@ def case_text(record):
                     issues = [key for key in ("covered", "accurate", "supported") if not fact[key]]
                     if issues:
                         lines.append(f"    Missing checks ({', '.join(issues)})   {fact['target']}")
-        if review:
-            lines.append("Judge only   " + usage(review["judge_usage"]))
+        if comparison:
+            lines.extend([f"Embedding calls   {score['embedding_calls']}",
+                          usage_table(score["calls"])])
+            if review:
+                lines.extend(["Judge only", usage_table(review["judge_usage"]["calls"])])
+        else:
+            lines.extend(["", "EVIDENCE", build_evidence(path["hits"], record["passages"])])
+        section(stream, heading, "\n".join(lines))
 
-    lines.extend(["", "Generation total (shared lookup counted once)", usage(record["generation_usage"])])
-    if record["passages"]:
-        lines.extend(["", "EVIDENCE"])
-        for label, text in record["passages"].items():
-            lines.extend(["", f"[{label}]", fill(text, width=96)])
-    return "\n".join(lines)
+
+def evaluation_summary(rows):
+    totals = {}
+    for mode, samples in rows.items():
+        counts = {name: sum(row[name] == "pass" for row in samples)
+                  for name in ("lenient", "strict")}
+        counts["graded"] = sum(all(row[name] in ("pass", "fail") for name in ("strict", "lenient"))
+                               for row in samples)
+        if counts["graded"] != len(samples):
+            for name in ("strict", "lenient"):
+                counts[name + "_graded"] = sum(row[name] in ("pass", "fail") for row in samples)
+            counts["skipped"] = sum(row["strict"] == "skipped" for row in samples)
+            counts["errors"] = len(samples) - counts["graded"] - counts["skipped"]
+        totals[MODE_NAMES[mode]] = counts
+    return json.dumps(totals, indent=2)
 
 
 def summary_text(mode, summary):
@@ -83,4 +154,22 @@ def summary_text(mode, summary):
         counts = summary[rubric]
         lines.append(f"  {rubric.title():<8} {counts['pass']} passed   {counts['fail']} failed   "
                      f"{counts['error']} errors   {counts['skipped']} skipped")
-    return "\n".join([*lines, usage(summary)])
+    return "\n".join(lines)
+
+
+def comparison_summary(rows):
+    lines = ["Case       Seconds  Chats  Embeds    Est. USD   Strict / Lenient"]
+    calls = []
+    for row in rows:
+        seconds = f"{row['seconds']:.3f}" if "seconds" in row else "unknown"
+        lines.append(f"Q{row['id']!s:<9} {seconds:>7} {row.get('chat_calls', '-'):>6} "
+                     f"{row.get('embedding_calls', '-'):>7} {money(row.get('estimated_usd')):>11}   "
+                     f"{row['strict']} / {row['lenient']}")
+        calls.extend(row.get("calls", []))
+    lines.append(usage_table(calls))
+    for field, name in (("reported_usd", "Reported"), ("estimated_usd", "Estimated")):
+        values = [row.get(field) for row in rows]
+        lines.append(f"{name} chat total   {money(None if None in values else sum(values))}")
+    if any("seconds" not in row for row in rows):
+        lines.append("Partial run. Failed calls may have unreported charges.")
+    return "\n".join(lines)
