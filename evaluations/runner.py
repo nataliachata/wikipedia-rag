@@ -29,12 +29,11 @@ def capture(case, passages, index, corpus, router, model, *, checker=None, paire
     try:
         q = case["question"]
         search, article, linked = tools(index, corpus, lambda: active, adaptive)
-        route, queries, hits = agent.initial_lookup(
+        route, queries, hits, origins = agent.initial_lookup(
             shared.model("route", router), q, search, search(q),
-            reserve=reserve if adaptive else None,
+            reserve=reserve,
         )
-        if adaptive:
-            record["reserve"] = reserve
+        record["reserve"] = reserve
         record.update(route=route, queries=queries, initial_hits=hits)
         if route == "corpus_coverage":
             record["status"] = "manual_review"
@@ -54,19 +53,17 @@ def capture(case, passages, index, corpus, router, model, *, checker=None, paire
             writer = trace.model("answer", model)
             if mode == "baseline":
                 final = hits
-                response = agent.answer(writer, q, retrieval.build_evidence(hits, passages))
+                response = agent.answer(writer, q, agent.answer_evidence(hits, passages, origins))
             else:
                 def observe(**decision):
                     path["decision"] = decision
-                    if adaptive:
-                        path.setdefault("checks", []).append(decision)
+                    path.setdefault("checks", []).append(decision)
 
                 graph = agent.build_agent_graph(writer, passages, article, linked,
-                    checker=trace.model("check", checker or model), observe=observe, reserve=reserve)
-                result = graph.invoke(dict(question=q, hits=hits, executed=queries))
+                    checker=trace.model("check", checker or model), observe=observe, reserve=reserve, search=search)
+                result = graph.invoke(dict(question=q, hits=hits, executed=queries, origins=origins))
                 response, final = result["response"], result["hits"]
-                if adaptive:
-                    path["expanded_hits"] = reserve[:retrieval.TOP_K] if len(path["checks"]) > 1 else []
+                path["expanded_hits"] = result["expanded_hits"]
                 path["follow_up"] = result.get("searches", [])
             if not response.strip():
                 raise ValueError("Empty answer")

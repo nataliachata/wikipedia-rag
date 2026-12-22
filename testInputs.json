@@ -12,9 +12,7 @@
     "sources": [
       "Shrek.html",
       "Academy_Award_for_Best_Animated_Feature.html"
-    ],
-    "accepted_values": {},
-    "optional_facts": []
+    ]
   },
   {
     "id": 2,
@@ -28,15 +26,13 @@
     ],
     "sources": [
       "Seattle.html"
-    ],
-    "accepted_values": {},
-    "optional_facts": []
+    ]
   },
   {
     "id": 3,
     "type": "multi_part",
     "question": "How was Poland affected by World War I and World War II? Include at least one estimate of Polish deaths for each war and say whether it covers military deaths, civilian deaths, or both.",
-    "grading_notes": "For each war, accept any specific, supported description of how Poland was affected beyond the death toll. No particular event is required. Accept a military, civilian, or combined death estimate if the answer clearly identifies the group and the cited passage supports it. A military or civilian count alone cannot be presented as the total. The listed values are examples of totals, and each WWII pair is a range. Accept reasonable rounding and other supported estimates.",
+    "grading_notes": "For each war, accept any accurate effect on Poland beyond deaths. No specific event, date, or historian is required. Accept a clearly labeled military, civilian, or combined estimate. Do not count a partial estimate as a total. Examples of totals include 640,000 or 1,080,000 for WWI and 5.6–5.8, 5.62–5.82, or 5.9–6.0 million for WWII. Allow reasonable rounding and other accurate estimates.",
     "key_facts": [
       "WWI: Describe one effect of the war on Poland beyond the death toll.",
       "WWI: Give a numerical estimate of Polish deaths and identify whom it covers.",
@@ -49,53 +45,25 @@
       "World_War_II.html",
       "World_War_II_casualties.html",
       "Poland.html"
-    ],
-    "accepted_values": {
-      "wwi_deaths": [
-        640000,
-        1080000
-      ],
-      "wwii_deaths": [
-        [
-          5600000,
-          5800000
-        ],
-        [
-          5620000,
-          5820000
-        ],
-        [
-          5900000,
-          6000000
-        ]
-      ]
-    },
-    "optional_facts": [
-      "Independence followed 123 years of partition.",
-      "Germany invaded on 1 September 1939.",
-      "Germany and the Soviet Union partitioned Poland under the Molotov–Ribbentrop Pact.",
-      "Names of historians or institutions behind estimates."
     ]
   },
   {
     "id": 4,
     "type": "multi_part",
     "question": "In the 2023 film Barbie, who played Barbie and Ken? For each actor, give their birthplace and name a TV show they appeared in early in their career.",
-    "grading_notes": "Use the film article to identify the actors and their biographies for their birthplaces and early television roles. Accept another early TV appearance if the relevant biography supports it.",
+    "grading_notes": "Verify the roles against the film article and the birthplaces and shows against the actors’ biographies. Neighbours for Robbie and The All New Mickey Mouse Club for Gosling are examples. Accept any accurate early TV appearance for each actor.",
     "key_facts": [
       "Margot Robbie played Barbie",
       "Robbie was born in Dalby, Queensland",
-      "An early TV appearance by Robbie was Neighbours",
+      "Name one early TV appearance by Margot Robbie.",
       "Ryan Gosling played Ken",
       "Gosling was born in London, Ontario",
-      "An early TV appearance by Gosling was The All New Mickey Mouse Club"
+      "Name one early TV appearance by Ryan Gosling."
     ],
     "sources": [
       "Barbie_(film).html",
       "Margot_Robbie.html",
       "Ryan_Gosling.html"
-    ],
-    "accepted_values": {},
-    "optional_facts": []
+    ]
   }
 ]

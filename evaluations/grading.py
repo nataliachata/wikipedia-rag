@@ -1,6 +1,6 @@
 """Regrade frozen answers without repeating retrieval or generation."""
 from hashlib import sha256
-from rag_app.evaluation import judge
+from rag_app.evaluation import FactIdError, judge
 from .trace import Trace
 
 
@@ -15,15 +15,13 @@ def grade(records, model):
                         model=getattr(model, "model_name", "test"))
             passages = record.get("passages", {})
             evidence = {k: passages[k] for k, _ in path.get("hits", []) if k in passages}
-            details = {}
             trace = Trace()
-            for name in ("strict", "lenient"):
-                try:
-                    item[name] = judge(trace.model(name, model), case, answer,
-                                       strict=name == "strict", passages=evidence, details=details)
-                except Exception as error:
-                    item[name] = {"error": type(error).__name__}
-            if details:
-                item["dimensions"] = details
+            try:
+                item.update(judge(trace.model("judge", model), case, answer, passages=evidence))
+            except Exception as error:
+                message = type(error).__name__
+                if isinstance(error, FactIdError):
+                    message = f"{message}  {error}"
+                item["strict"] = item["lenient"] = {"error": message}
             item["metrics"] = trace.finish()
             yield item

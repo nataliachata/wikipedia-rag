@@ -61,7 +61,11 @@ def log_decision(stream, path):
     lines = [f"Reason: {decision.get('reason', 'unavailable')}"]
     for gap in decision.get("missing_facts", []):
         lines.append(f"Missing: {gap}")
+    if path.get("expanded_hits"):
+        lines.append("Rechecked unused passages  " + ", ".join(k for k, _ in path["expanded_hits"]))
     for query, title in path.get("follow_up", []):
+        if path.get("expanded_hits"):
+            title = "local corpus"
         lines.append(f"Search: {title or 'linked articles'} | {query}")
     section(stream, "AGENT DECISION", "\n".join(lines))
     log_hits(stream, trace.get("events", []), "FOLLOW-UP HITS")
@@ -107,19 +111,28 @@ def log_case(stream, record, comparison):
                 if event["kind"] == "search":
                     lines.append(f"  Search in {event.get('article', 'linked articles')}   {event['query']}")
                     lines.append("    Found   " + (", ".join(event["hits"]) or "No passages"))
-        for rubric in ("strict", "lenient"):
-            verdict = review.get(rubric)
-            if isinstance(verdict, dict):
-                lines.append(f"  {rubric.title()} grading error   {verdict['error']}")
-            details = review.get("dimensions", {}).get(rubric)
-            if details:
-                n = details["required"]
-                lines.append(f"  {rubric.title()}   Covered {details['completeness']}/{n}"
-                             f"   Accurate {details['accuracy']}/{n}   Supported {details['citation_support']}/{n}")
-                for fact in details["facts"]:
-                    issues = [key for key in ("covered", "accurate", "supported") if not fact[key]]
-                    if issues:
-                        lines.append(f"    Missing checks ({', '.join(issues)})   {fact['target']}")
+        if isinstance(review.get("lenient"), dict):
+            lines.append(f"  Grading error   {review['lenient']['error']}")
+        details = review.get("dimensions")
+        if details:
+            n = details["required"]
+            reason = details["verdict_reason"] or "No explanation provided"
+            lines.append(f"  Judge {details['judge_verdict'].upper()}  |  {reason}")
+            if details["judge_verdict"] == "pass" and score["lenient"] == "fail":
+                lines.append("  Python rejected the pass because coverage, accuracy or citation checks failed.")
+            if score["lenient"] == "pass" and score["strict"] == "fail":
+                lines.append("  Strict requires every fact to be covered.")
+            lines.append(f"  Shared fact checks   Covered {details['completeness']}/{n}"
+                         f"   Accurate {details['accuracy']}/{n}   Supported {details['citation_support']}/{n}")
+            for fact in details["facts"]:
+                issues = [key for key in ("covered", "accurate", "supported") if not fact[key]]
+                ids = ", ".join(fact["passage_ids"]) or "none"
+                lines.append(f"    Fact {fact['fact_id']}  {fact['target']}  |  Passage IDs  {ids}")
+                if fact["invalid_ids"]:
+                    lines.append(f"      Invalid IDs  {', '.join(fact['invalid_ids'])}")
+                if issues:
+                    lines.append(f"      Missing checks ({', '.join(issues)})")
+                lines.append(f"      Judge  |  {fact['reason'].strip() or 'No explanation provided'}")
         if comparison:
             lines.extend([f"Embedding calls   {score['embedding_calls']}",
                           usage_table(score["calls"])])

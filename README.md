@@ -2,6 +2,8 @@
 
 Ask questions about a local collection of Wikipedia HTML files. The app retrieves passages, checks for missing facts, and writes an answer with passage citations.
 
+[Question flow](#how-a-question-becomes-an-answer) · [Commands](#available-commands) · [Evaluation logs](#reading-evaluation-logs)
+
 ## Setup
 
 Use Python 3.12 and run commands from the repository root.
@@ -52,10 +54,8 @@ python -m rag_app evaluate
 
 Runs the four questions in [testInputs.json](testInputs.json) using GPT-5.4 Mini. Each question gets one shared initial lookup and two answers.
 
-- **Baseline** writes from the initial five passages.
-- **Agent** checks those passages and can run up to two focused searches before writing.
-
-A fixed GPT-5.4 Mini judge grades each answer under strict and lenient rubrics. The log includes source matches (how many retrieved passages come from expected articles), elapsed time, chat calls, and follow-up counts. A source match alone does not verify a claim. Cases with accepted values or optional facts also get per-fact checks for completeness, accuracy, and citation support. An invalid grade is recorded as an error.
+- **Baseline** writes directly from up to five passages selected after routing.
+- **Agent** checks the same passages, revisits unused results for missing facts when available, and can run up to two follow-up searches.
 
 ### Compare models
 
@@ -63,14 +63,14 @@ A fixed GPT-5.4 Mini judge grades each answer under strict and lenient rubrics. 
 python -m rag_app compare
 ```
 
-Runs the agent once per question for each configuration. Four cases produce 16 agent runs. Each configuration plans its own searches. The judge stays fixed at GPT-5.4 Mini.
+Runs the agent once per question for each configuration. Four cases produce 16 agent runs. Each configuration plans its own searches. The Judge stays fixed at GPT-5.4 Mini.
 
-| Router and Decide | Answer |
-|---|---|
-| GPT-5.4 Mini | GPT-5.4 Mini |
-| GPT-5.4 | GPT-5.4 |
-| GPT-5.4 Nano | GPT-5.4 Mini |
-| GPT-5.4 Nano | GPT-5.4 Nano |
+| Router and Decide | Answer       |
+| ----------------- | ------------ |
+| GPT-5.4 Mini      | GPT-5.4 Mini |
+| GPT-5.4           | GPT-5.4      |
+| GPT-5.4 Nano      | GPT-5.4 Mini |
+| GPT-5.4 Nano      | GPT-5.4 Nano |
 
 Compare grades alongside time, chat tokens, and cost. One run per case is a snapshot. Model replies and rankings can vary.
 
@@ -94,12 +94,26 @@ wikipedia-rag/
 
 Each new log has a UTC timestamp. Previous runs stay in the folder, which Git ignores.
 
+### How grading works
+
+GPT-5.4 Mini reviews each answer once. Both grades use that review.
+
+- **Lenient** allows minor omissions. The Judge must accept the answer, and every covered fact must be accurate and supported.
+- **Strict** requires a lenient pass and coverage of every required fact.
+
+Each required fact gets a numbered `fact_id`. Python matches the Judge’s assessments by ID, even if they arrive out of order. Missing, duplicate or unexpected IDs produce a grading error.
+
+The Judge can use several cited passages together. Python verifies that the answer cited those IDs and that they were retrieved. The Judge assesses whether the text supports the claim.
+
 ### What to look for
 
 Open the log in a text editor and search for `SUMMARY` to compare configurations.
 
 - **Timing** includes retrieval and answer generation. It excludes index loading and grading.
-- **Evaluation logs** group each question by route, baseline, and agent. Compare `routed_k5` (baseline) with `agentic_k5` (follow-ups). Each answer has its own grades, source matches, latency, call counts, and evidence passages. Raw Router and Decide replies, accepted searches, and scored hits show how the evidence changed. The summary counts passes and graded cases for each path.
+- **Evaluation logs** compare `routed_k5` (baseline) with `agentic_k5` (agent). Check the answers, evidence, generation time and chat calls side by side.
+- **Search history** shows Router’s queries, ranked passages and Decide’s replies. Look for `Rechecked unused passages` to see which results the agent reused. `FOLLOW-UP HITS` lists fresh searches.
+- **Source matches** count passages from expected articles. A matching article can still be missing the fact you need.
+- **Shared fact checks** show coverage, accuracy and citation support for the answer. Review the Judge’s explanation and passage IDs for each fact, especially when the overall verdict and fact counts disagree.
 - **Comparison logs** include per-case timing and embedding counts, plus chat tokens and costs by role and model. Both tables describe the same calls. Judge usage is separate. Chat totals exclude embeddings.
 - **Reported** charges come from the provider. **Estimated** charges use [reference rates](evaluations/suite.py). Missing amounts appear as `unknown`.
 - **Privacy** — Evaluation sends questions, evidence, and answers to OpenRouter. Git ignores local logs, which include full passages. Review them before sharing.
@@ -109,40 +123,38 @@ Open the log in a text editor and search for `SUMMARY` to compare configurations
 Each role uses a different prompt. The same model can play several roles.
 
 - **Router — search planner.** Decides whether to keep the initial search, split the question into smaller searches, or stop for a corpus-wide request.
-- **Decide — evidence checker.** Identifies missing facts and proposes up to two follow-up searches.
+- **Decide — evidence checker.** Checks facts individually. It can group related gaps into one search or split them across two searches.
 - **Answer — writer.** Uses the retrieved passages to answer the question, cite sources, and flag unresolved details.
-- **Judge — evaluator.** Runs only during evaluation and model comparison. It grades each answer twice, once strictly and once leniently.
-
-Judge uses one of two prompts per case. `JUDGE_SYSTEM` returns a pass or fail. `FACT_JUDGE` also checks each required fact for completeness, accuracy, and citation support.
+- **Judge — evaluator.** Runs only during evaluation and model comparison. It checks each answer once. Python uses the same findings for both grades.
 
 ## How a question becomes an answer
 
-**Dashed arrows** carry questions to Hybrid Search and return passages to the next step. Follow the same color through both arrows. **Solid arrows** show how the app uses the results. Only the first search leads to Router.
+Follow the **blue path** for a simple lookup. **Purple** shows how Router splits a question. **Pink** shows how Decide fills gaps, including its only rerun. If a fact is missing and its search has unused passages, Decide reviews them alongside the initial results. This takes one extra model call and runs no new search. Router reads only the original question, not the search results.
 
 ```mermaid
 flowchart TD
-    Q["User question"] --> S["Hybrid Search<br/>Search local Wikipedia"]
-    S --> R{"Router<br/>What does the question need?"}
-    R -->|Single or invalid plan| E["Keep up to 5 original passages"]
-    E --> C{"Decide<br/>Is evidence missing?"}
-    C -->|No| A["Answer with citations<br/>Flag any unresolved details"]
+    Q(["USER question"]) --> S["SEARCH<br/>Local Wikipedia"]
+    S --> R{"ROUTER<br/>Which lookup?"}
+    R -->|Single / Invalid Plan| E["Keep up to 5 original passages"]
+    E --> C{"DECIDE<br/>Evidence sufficient?"}
+    C -->|Yes| A(["ANSWER<br/>with citations<br/>Flag unresolved details"])
 
-    R -->|Multipart| D["Split the original question by fact<br/>2–4 search queries"]
-    D -. Search each question in parallel .-> S
-    S -. Return ranked passages .-> M["Replace the original results<br/>Keep up to 5 unique passages"]
+    R -->|Multi-part| D["Split into 2–4 questions<br/>Keep the shared subject"]
+    D -. Search in parallel .-> S
+    S -. Subquery results .-> M["Merge rankings<br/>Keep up to 5 and set extras aside"]
     M --> C
 
-    C -->|Yes| F["Follow up on missing facts<br/>Up to 2 follow-ups"]
-    F -. Search specific or linked articles .-> S
-    S -. Return matching passages .-> U["Keep the original evidence<br/>Add any new passages"]
+    C -.->|No| F["MISSING FACTS<br/>• Check remaining passages<br/>• Search local index<br/>• Search specific / linked articles"]
+    F -->|Successful check| A
+    F -. Search for relevant passages .-> S
+    S -->|Follow-up results| U["Add new passages to existing evidence"]
     U --> A
+    R -->|Corpus-wide| X["Explain the need for a full scan<br/>STOP"]
 
-    R -->|Corpus-wide| X["Explain why a full scan is needed<br/>Stop here"]
-
-    classDef endpoint fill:#FFE4CC,stroke:#C45113,stroke-width:2px,stroke-dasharray:6 4,color:#7C2D12
-    classDef search fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#172554
-    classDef router fill:#E9D5FF,stroke:#7E22CE,stroke-width:2px,color:#3B0764
-    classDef decide fill:#FBCFE8,stroke:#BE185D,stroke-width:2px,color:#831843
+    classDef endpoint fill:#FFE4CC,stroke:#C45113,stroke-width:2px,color:#7C2D12,font-size:16px
+    classDef search fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#172554,font-size:16px
+    classDef router fill:#E9D5FF,stroke:#7E22CE,stroke-width:2px,color:#3B0764,font-size:16px
+    classDef decide fill:#FBCFE8,stroke:#BE185D,stroke-width:2px,color:#831843,font-size:16px
     classDef split fill:#FAF5FF,stroke:#A855F7,color:#3B0764
     classDef follow fill:#FFF1F7,stroke:#EC4899,color:#831843
     classDef action fill:#FAFAFC,stroke:#94A3B8,color:#1E293B
@@ -154,22 +166,20 @@ flowchart TD
     class F,U follow
     class E,X action
     linkStyle 0,1,2,3,4 stroke:#2563EB,stroke-width:4px
-    linkStyle 5,8 stroke:#9333EA,stroke-width:2px
-    linkStyle 9,12 stroke:#DB2777,stroke-width:2px
+    linkStyle 5,8,14 stroke:#9333EA,stroke-width:2px
     linkStyle 6,7 stroke:#9333EA,stroke-width:2px,stroke-dasharray:6 4
-    linkStyle 10,11 stroke:#DB2777,stroke-width:2px,stroke-dasharray:6 4
+    linkStyle 10,12,13 stroke:#DB2777,stroke-width:2px
+    linkStyle 9,11 stroke:#DB2777,stroke-width:2px,stroke-dasharray:6 4
 ```
 
-### Why search again?
+### What happens to unused passages?
 
-Imagine asking **“Who played Barbie and Ken, and where was each actor born?”**
+Take a question about Shrek’s U.S. release, Oscar ceremony date and award recipient.
 
-- **Router sees the question.** It can split the search by character. The app merges the two sets of results and replaces the first set. If Router returns an invalid plan, the app keeps the original passages and continues to Decide.
-- **Decide sees the passages.** They might name Margot Robbie and Ryan Gosling but omit their birthplaces. Decide can use those names to search the actors’ biographies while keeping the film evidence.
-- **Answer sees the combined evidence.** Follow-up results go straight to Answer, even if the search finds nothing new. None of the three commands runs Decide a second time.
-
-**Evaluation paths.** `ask` prints the agent answer. `evaluate` also writes a baseline answer directly from the initial passages, skipping Decide. `compare` runs the agent for each model configuration. Both evaluation commands grade completed answers and flag corpus-wide requests for manual review.
-
-Search combines BM25 keyword scores (30%) with embedding similarity (70%). Follow-up suggestions include current articles and up to five linked titles matched against the question and retrieved text.
+1. **Search by fact.** Router can create a separate query for each detail. Python adds the shared subject to queries Router marks as dependent on it when the name is missing. Each search combines BM25 keyword scores (30%) and embedding similarity (70%).
+2. **Merge the results.** The app takes turns across the ranked lists, skipping duplicate passage IDs. The first five unique passages replace the original results. A winners table ranked fifth in the award search can miss that cutoff.
+3. **Recheck once.** If the recipient is missing, Python adds unused passages from the recipient search. Decide reviews them alongside the initial five. This costs one extra model call and reuses results already in memory.
+4. **Search again only if needed.** If the recheck leaves a gap, the app searches the local index. If there were no relevant extras to recheck, it searches the selected article. If no article was selected or the search finds no hits, it searches matching linked articles. Decide can see up to five suggested linked titles.
+5. **Write the answer.** Answer sees each passage once, with a map showing which subqueries and follow-ups found it. Fresh results go directly to Answer. The map helps locate evidence, but only the passage text can support a claim.
 
 For offline command help, run `python -m rag_app --help`.

@@ -23,8 +23,7 @@ def inspect_answer(case, path, passages):
     return dict(source_recall=len(expected & actual)/len(expected) if expected else None,
                 cited={ref: passages[ref] for ref in refs if ref in labels},
                 unmatched=sorted(set(refs)-labels),
-                accepted_values=case.get("accepted_values", {}),
-                optional_facts=case.get("optional_facts", []),
+                grading_notes=case["grading_notes"],
                 facts=[dict(target=f, covered=None, accurate=None, passage_id=None, quote=None, supported=None, notes="")
                        for f in case["key_facts"]])
 

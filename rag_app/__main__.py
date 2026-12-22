@@ -15,15 +15,18 @@ def ask(question, key):
         return retrieval.retrieve(query, *index)
 
     router = agent.make_llm(key, temperature=0)
-    route, queries, hits = agent.initial_lookup(router, question, search, search(question))
+    reserve = []
+    route, queries, hits, origins = agent.initial_lookup(
+        router, question, search, search(question), reserve=reserve,
+    )
     if route == "corpus_coverage":
         return agent.COVERAGE_REPLY
 
     graph = agent.build_agent_graph(
         agent.make_llm(key), passages, retrieval.build_article_search(*index),
-        retrieval.build_linked_search(*index, html_dir=CORPUS),
+        retrieval.build_linked_search(*index, html_dir=CORPUS), reserve=reserve, search=search,
     )
-    return graph.invoke(dict(question=question, executed=queries, hits=hits))["response"]
+    return graph.invoke(dict(question=question, executed=queries, hits=hits, origins=origins))["response"]
 
 
 def main():
