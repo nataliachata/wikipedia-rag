@@ -1,4 +1,4 @@
-"""Checkpoint 5.1 prompts, initial lookup, and evidence-guided follow-up."""
+"""Prompts, initial lookup, and evidence-guided follow-up."""
 
 import json
 import os
@@ -43,9 +43,9 @@ def check_api_key() -> str:
     return key
 
 
-def make_llm(api_key: str, temperature: float = TEMPERATURE) -> ChatOpenAI:
+def make_llm(api_key: str, temperature: float = TEMPERATURE, *, model=None) -> ChatOpenAI:
     return ChatOpenAI(
-        model=os.getenv("RAG_CHAT_MODEL") or LLM_MODEL,
+        model=model or os.getenv("RAG_CHAT_MODEL") or LLM_MODEL,
         temperature=temperature,
         api_key=api_key,
         base_url=OPENROUTER_BASE_URL,

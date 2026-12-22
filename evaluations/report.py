@@ -31,7 +31,7 @@ def inspect_answer(case, path, passages):
 
 def report(folder, records):
     rows, review = [], []
-    lines = ["# Checkpoint 6.1 | Evidence review", "",
+    lines = ["# Evidence review", "",
              "Shared retrieval is included in each path. Do not sum the paths for billing.",
              "Token counts cover chat only. Missing usage is shown as None.", "",
              "| Case | Path | Status | ms | Chat | Embed | Input | Output | Recall |",

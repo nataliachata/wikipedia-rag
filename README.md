@@ -1,104 +1,174 @@
-# Wikipedia RAG with Evidence-Guided Follow-Up
+# Wikipedia RAG
 
-A Python command-line app that answers questions about a local collection of HTML articles. It cites the passages it used and can run targeted follow-up searches when the initial evidence leaves gaps. This is a standalone adaptation of my MIT xPRO RAG and Context Engineering Capstone Checkpoint 5.1.
+Ask questions about a local collection of Wikipedia HTML files. The app retrieves passages, checks for missing facts, and writes an answer with passage citations.
 
-## Checkpoint 6.1 audit
+## Setup
 
-With a case file matching your local Wikipedia index, run the following **paid** steps independently. Choose a new output directory for each run. The second command only grades saved answers.
-
-~~~sh
-python -m evaluations run --cases path/to/cases.json --out results/run-01
-python -m evaluations grade results/run-01 --out results/run-01/grades.jsonl
-~~~
-
-| Module | Responsibility |
-|---|---|
-| evaluations/runner.py | Shared lookup and paired answer generation |
-| evaluations/trace.py | Stage timing, logical chat and embedding calls, reported chat tokens |
-| evaluations/report.py | Offline source recall, citation matching and review forms |
-| evaluations/grading.py | Reuse the existing judge on frozen answers |
-
-Read report.md first. Each runs.jsonl line holds one case, shared lookup, per-path events, answers and the passages presented to the writers. Event offsets are relative to their phase. The timer excludes index loading and tool setup, includes graph compilation for the agent, and counts logical calls rather than SDK retries. summary.json is the flat comparison. config.json captures key run settings. Edit review.json to document human judgments. A matching bracketed ID is only a pointer. Semantic support requires checking the passage. Strict and lenient grades use the same saved text, identified by its SHA-256 hash. A nonempty `accepted_values` or `optional_facts` enables per-fact grading. Use `{}` and `[]` respectively when unused. Only `key_facts` count toward the denominator. Both rubrics report `dimensions` with counts for completeness, accuracy and citation support out of all required facts. Strict passing requires all three. The judge receives only cited passages from that answer’s retrieved evidence. Python verifies quote presence and the judge assesses meaning. Legacy cases retain the original pass/fail format.
-
-To apply updated grading criteria to saved answers, add `--cases testInputs.json` to the grade command with a fresh output path. IDs and questions must match. Without this option, grading uses the original saved cases.
-
-Both evaluators require an explicit `--cases` file. Supply a JSON array with a unique `id`, `question`, `sources`, `key_facts` and `grading_notes` for each case.
-
-## Run locally
-
-Use Python 3.11 or newer and an OpenRouter API key.
+Use Python 3.12 and run commands from the repository root.
 
 ```sh
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-cp .env.example .env
 ```
 
-Set `OPENROUTER_API_KEY` in `.env`. On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` and use `Copy-Item .env.example .env`.
+Create a local `.env` file with `OPENROUTER_API_KEY=your-key`.
+Put the Wikipedia HTML files in `data/Wikipedia/`.
+
+Run this command once to build the Chroma database from your Wikipedia files. Skip this step if you already have a matching database.
 
 ```sh
-python -m rag_app ask "When did Shrek open theatrically in the United States?" --evidence
+python -m rag_app.indexing
 ```
 
-The defaults are `data/Wikipedia` for local HTML and `.chroma/wikipedia` for the matching Chroma index. Both are ignored by Git. On a fresh checkout supply your own HTML and compatible index, or build one with `python -m rag_app index` only if needed. Indexing and asking make API calls that may incur charges. Indexing sends chunks for embedding. Asking sends queries for embedding and selected passages to the chat model. Keep your API key in `.env` or an environment variable. Set `RAG_CHAT_MODEL` to use another compatible OpenRouter chat model.
+- **First run** — Creates the database in `.chroma/wikipedia/`. Asking questions and running evaluations reuse it.
+- **Running the command again** — If that folder exists, the command stops with an error before generating any embeddings. The database stays unchanged.
+- **To rebuild from scratch** — Rename or move the `.chroma/wikipedia/` folder, then run the same command again. This generates new embeddings for all articles and incurs API costs.
 
-## Adaptive retrieval experiment
+### What indexing does to each HTML article
 
-Add `--adaptive` to `python -m rag_app ask "Your question"` or `python -m evaluations run --cases testInputs.json --out results/adaptive-01`. Both use paid model calls.
+- **Removes page clutter** such as navigation and language menus, edit controls, footers, scripts, and styles.
+- **Removes inline citation markers** like `[1]` and `[a]`, while keeping reference lists and explanatory footnotes.
+- **Keeps text from** headings, tables, infoboxes, captions, and related-topic boxes.
+- **Saves visible categories** as passage metadata and excludes all categories from the embedded text. Removes maintenance categories.
+- **Splits the text** into passages of up to 230 words, with a 40-word overlap between consecutive passages.
+- **Embeds each passage** and stores its vector, text, ID, and metadata in Chroma.
 
-The default agent checks five passages once. Adaptive mode keeps the remaining ranked candidates locally. For multipart queries it interleaves unique subquery results in rank order. If the first check would trigger a search, the agent adds up to five cached passages and checks once more before deciding whether to search. This can cost one extra chat call and increases writer context. The baseline always sees the original five.
+## Available commands
 
-In adaptive evaluation records, `reserve` lists unused initial candidates in rank order, `paths.agent.expanded_hits` lists the ones added, and `paths.agent.checks` records both decisions when expansion occurs. `decision` remains the final check. Search events list the full initial candidate pools.
+### Ask one question
 
-## How it works
+```sh
+python -m rag_app ask "When did Shrek open theatrically in the United States?"
+```
+
+Prints the answer without creating an evaluation log. Citations such as `[Shrek.html#3]` identify the article and passage. The default chat model is GPT-5.4 Mini. Set `RAG_CHAT_MODEL` to override it for this command.
+
+### Evaluate follow-ups
+
+```sh
+python -m rag_app evaluate
+```
+
+Runs the four questions in [testInputs.json](testInputs.json) using GPT-5.4 Mini. Each question gets one shared initial lookup and two answers.
+
+- **Baseline** writes from the initial five passages.
+- **Agent** checks those passages and can run up to two focused searches before writing.
+
+A fixed GPT-5.4 Mini judge grades each answer under strict and lenient rubrics. The log includes source matches (how many retrieved passages come from expected articles), elapsed time, chat calls, and follow-up counts. A source match alone does not verify a claim. Cases with accepted values or optional facts also get per-fact checks for completeness, accuracy, and citation support. An invalid grade is recorded as an error.
+
+### Compare models
+
+```sh
+python -m rag_app compare
+```
+
+Runs the agent once per question for each configuration. Four cases produce 16 agent runs. Each configuration plans its own searches. The judge stays fixed at GPT-5.4 Mini.
+
+| Router and Decide | Answer |
+|---|---|
+| GPT-5.4 Mini | GPT-5.4 Mini |
+| GPT-5.4 | GPT-5.4 |
+| GPT-5.4 Nano | GPT-5.4 Mini |
+| GPT-5.4 Nano | GPT-5.4 Nano |
+
+Compare grades alongside time, chat tokens, and cost. One run per case is a snapshot. Model replies and rankings can vary.
+
+## Reading evaluation logs
+
+### Where to find your logs
+
+Run the commands from the project root. The first time you run `evaluate` or `compare`, the app creates a **`logs/` folder next to `testInputs.json`**. Look for the line starting with `Log:` in your terminal to find the exact file.
+
+```text
+wikipedia-rag/
+├── testInputs.json
+└── logs/
+    ├── evaluation_2026-12-20_143000_000000Z.log
+    └── comparison_2026-12-20_150000_000000Z.log
+```
+
+- `evaluate` creates an `evaluation_…log` file.
+- `compare` creates a `comparison_…log` file.
+- `ask` prints the answer without creating a log.
+
+Each new log has a UTC timestamp. Previous runs stay in the folder, which Git ignores.
+
+### What to look for
+
+Open the log in a text editor and search for `SUMMARY` to compare configurations.
+
+- **Timing** includes retrieval and answer generation. It excludes index loading and grading.
+- **Cost** shows provider-reported chat charges alongside estimates based on [reference rates](evaluations/suite.py). Missing amounts appear as `unknown`.
+- **Generation total** counts the shared lookup once. Grading costs appear separately. Embedding costs are excluded.
+- **Privacy** — Evaluation sends questions, evidence, and answers to OpenRouter. Git ignores local logs, which include full passages. Review them before sharing.
+
+## LLM roles
+
+Each role uses a different prompt. The same model can play several roles.
+
+- **Router — search planner.** Decides whether to keep the initial search, split the question into smaller searches, or stop for a corpus-wide request.
+- **Decide — evidence checker.** Identifies missing facts and proposes up to two follow-up searches.
+- **Answer — writer.** Uses the retrieved passages to answer the question, cite sources, and flag unresolved details.
+- **Judge — evaluator.** Runs only during evaluation and model comparison. It grades each answer twice, once strictly and once leniently.
+
+Judge uses one of two prompts per case. `JUDGE_SYSTEM` returns a pass or fail. `FACT_JUDGE` also checks each required fact for completeness, accuracy, and citation support.
+
+## How a question becomes an answer
+
+**Dashed arrows** carry questions to Hybrid Search and return passages to the next step. Follow the same color through both arrows. **Solid arrows** show how the app uses the results. Only the first search leads to Router.
 
 ```mermaid
 flowchart TD
-    Q["User question"] --> H["Hybrid search"]
-    H --> R{"Planner route?"}
-    R -->|Corpus-wide| X["Explain scan requirement and stop"]
-    R -->|Multipart| D["Search 2–4 subqueries and merge hits"]
-    R -->|Single or invalid plan| E["Keep original search hits"]
-    D --> M{"Baseline mode?"}
-    E --> M
-    M -->|Yes| A["Write answer with passage citations"]
-    M -->|No| C["Check evidence and verify quotes"]
-    C --> F{"Targeted follow-up available?"}
-    F -->|Yes| S["Run up to two article-scoped searches"]
-    S --> U["Merge unique passages"]
+    Q["User question"] --> S["Hybrid Search<br/>Search local Wikipedia"]
+    S --> R{"Router<br/>What does the question need?"}
+    R -->|Single or invalid plan| E["Keep up to 5 original passages"]
+    E --> C{"Decide<br/>Is evidence missing?"}
+    C -->|No| A["Answer with citations<br/>Flag any unresolved details"]
+
+    R -->|Multipart| D["Split the original question by fact<br/>2–4 search queries"]
+    D -. Search each question in parallel .-> S
+    S -. Return ranked passages .-> M["Replace the original results<br/>Keep up to 5 unique passages"]
+    M --> C
+
+    C -->|Yes| F["Follow up on missing facts<br/>Up to 2 follow-ups"]
+    F -. Search specific or linked articles .-> S
+    S -. Return matching passages .-> U["Keep the original evidence<br/>Add any new passages"]
     U --> A
-    F -->|No| A
+
+    R -->|Corpus-wide| X["Explain why a full scan is needed<br/>Stop here"]
+
+    classDef endpoint fill:#FFE4CC,stroke:#C45113,stroke-width:2px,stroke-dasharray:6 4,color:#7C2D12
+    classDef search fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#172554
+    classDef router fill:#E9D5FF,stroke:#7E22CE,stroke-width:2px,color:#3B0764
+    classDef decide fill:#FBCFE8,stroke:#BE185D,stroke-width:2px,color:#831843
+    classDef split fill:#FAF5FF,stroke:#A855F7,color:#3B0764
+    classDef follow fill:#FFF1F7,stroke:#EC4899,color:#831843
+    classDef action fill:#FAFAFC,stroke:#94A3B8,color:#1E293B
+    class Q,A endpoint
+    class S search
+    class R router
+    class C decide
+    class D,M split
+    class F,U follow
+    class E,X action
+    linkStyle 0,1,2,3,4 stroke:#2563EB,stroke-width:4px
+    linkStyle 5,8 stroke:#9333EA,stroke-width:2px
+    linkStyle 9,12 stroke:#DB2777,stroke-width:2px
+    linkStyle 6,7 stroke:#9333EA,stroke-width:2px,stroke-dasharray:6 4
+    linkStyle 10,11 stroke:#DB2777,stroke-width:2px,stroke-dasharray:6 4
 ```
 
-1. **Index** HTML as overlapping passages with stable article-and-chunk IDs. Store embeddings and passage text in Chroma. New indexes store visible article categories as a `categories` list on each passage when present. Category lists and hidden tags are excluded from embedding text. Inspect both with `python -m rag_app preview data/Wikipedia/Shrek.html --limit 1`.
-2. **Retrieve** using 70% normalized vector similarity and 30% normalized BM25. For multipart questions, search two to four focused subqueries and interleave their results into up to five unique passages.
-3. **Check evidence** in LangGraph. Each subquery becomes a numbered target, or the original question is the sole target. Python checks each target’s quotes against the combined evidence after normalizing whitespace.
-4. **Follow up** with at most two targeted searches in one batch. Missing targets or invalid quotes trigger linked searches when the checker supplies no usable proposal. Search a named indexed article first if specified, with a one-hop link lookup when title resolution yields no hits.
-5. **Answer** with passage citations and identify unresolved details using the combined evidence.
+### Why search again?
 
-Use `--baseline` on the same question to compare initial retrieval with the agent workflow. `--evidence` shows the text supplied to the answer model. Quote validation checks text presence across passages, without verifying individual citations. Relevance and completeness still depend on the model's judgment.
+Imagine asking **“Who played Barbie and Ken, and where was each actor born?”**
 
-## Use your own corpus
+- **Router sees the question.** It can split the search by character. The app merges the two sets of results and replaces the first set. If Router returns an invalid plan, the app keeps the original passages and continues to Decide.
+- **Decide sees the passages.** They might name Margot Robbie and Ryan Gosling but omit their birthplaces. Decide can use those names to search the actors’ biographies while keeping the film evidence.
+- **Answer sees the combined evidence.** Follow-up results go straight to Answer, even if the search finds nothing new. None of the three commands runs Decide a second time.
 
-```sh
-python -m rag_app index --corpus data/custom --index .chroma/custom
-python -m rag_app ask --corpus data/custom --index .chroma/custom "Your question"
-```
+**Evaluation paths.** `ask` prints the agent answer. `evaluate` also writes a baseline answer directly from the initial passages, skipping Decide. `compare` runs the agent for each model configuration. Both evaluation commands grade completed answers and flag corpus-wide requests for manual review.
 
-The corpus directory is scanned recursively for `.html` files. Keep the same corpus path for indexed questions so follow-up can resolve local links. Use a fresh index path to rebuild after changing the corpus. The app handles questions answerable from passages. Every question starts with hybrid retrieval and a planner call. When the planner identifies a corpus-wide question, the CLI explains that a full scan is required. Evaluations mark it for manual review. This skips evidence checking, answer generation and grading.
+Search combines BM25 keyword scores (30%) with embedding similarity (70%). Follow-up suggestions include current articles and up to five linked titles matched against the question and retrieved text.
 
-## Legacy 5.1 smoke test
-
-Run `python -m rag_app.evaluation --cases path/to/cases.json` with matching cases. This paid comparison grades both answers from the same initial retrieval.
-
-## Project layout
-
-| File | Responsibility |
-| --- | --- |
-| `rag_app/__main__.py` | CLI and baseline comparison |
-| `rag_app/indexing.py` | HTML extraction, chunking, and Chroma index creation |
-| `rag_app/retrieval.py` | Hybrid ranking and article-scoped lookup |
-| `rag_app/agent.py` | Query routing, evidence verification, and LangGraph workflow |
-| `rag_app/evaluation.py` | Baseline comparison, source recall, and answer grading |
-
+For offline command help, run `python -m rag_app --help`.

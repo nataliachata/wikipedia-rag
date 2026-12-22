@@ -22,7 +22,7 @@ def tools(index, corpus, current, adaptive):
     return search, article, linked
 
 
-def capture(case, passages, index, corpus, router, model, *, adaptive=False):
+def capture(case, passages, index, corpus, router, model, *, checker=None, paired=True, adaptive=False):
     record = {"case": case, "passages": {}, "paths": {}}
     reserve = []
     active = shared = Trace()
@@ -46,7 +46,8 @@ def capture(case, passages, index, corpus, router, model, *, adaptive=False):
     finally:
         record["shared"] = shared.finish()
 
-    for mode in ("baseline", "agent"):
+    modes = ("baseline", "agent") if paired else ("agent",)
+    for mode in modes:
         path = record["paths"][mode] = {"decision": {}}
         active = trace = Trace()
         try:
@@ -61,12 +62,14 @@ def capture(case, passages, index, corpus, router, model, *, adaptive=False):
                         path.setdefault("checks", []).append(decision)
 
                 graph = agent.build_agent_graph(writer, passages, article, linked,
-                    checker=trace.model("check", model), observe=observe, reserve=reserve)
+                    checker=trace.model("check", checker or model), observe=observe, reserve=reserve)
                 result = graph.invoke(dict(question=q, hits=hits, executed=queries))
                 response, final = result["response"], result["hits"]
                 if adaptive:
                     path["expanded_hits"] = reserve[:retrieval.TOP_K] if len(path["checks"]) > 1 else []
                 path["follow_up"] = result.get("searches", [])
+            if not response.strip():
+                raise ValueError("Empty answer")
             path.update(answer=response, hits=final)
             record["passages"].update({label: passages[label] for label, _ in final})
         except Exception as error:

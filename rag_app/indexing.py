@@ -84,3 +84,18 @@ def build_index(corpus, destination, api_key):
             batch = list(islice(passages, 64))
         staging.rename(destination)
     return total
+
+
+if __name__ == "__main__":
+    import argparse
+    from .agent import check_api_key
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--corpus", type=Path, default=Path("data/Wikipedia"))
+    parser.add_argument("--index", type=Path, default=Path(".chroma/wikipedia"))
+    args = parser.parse_args()
+    try:
+        count = build_index(args.corpus, args.index, check_api_key())
+        print(f"Indexed {count} passages at {args.index}")
+    except (OSError, RuntimeError, ValueError) as error:
+        parser.error(str(error))

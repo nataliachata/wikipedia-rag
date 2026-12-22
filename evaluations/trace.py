@@ -20,8 +20,12 @@ class Trace:
                 value = fn(*args, **kwargs)
                 if kind == "chat":
                     usage = getattr(value, "usage_metadata", None) or {}
-                    event.update(input_tokens=usage.get("input_tokens"),
-                                 output_tokens=usage.get("output_tokens"))
+                    raw = (getattr(value, "response_metadata", None) or {}).get("token_usage") or {}
+                    event.update(input_tokens=usage.get("input_tokens", raw.get("prompt_tokens")),
+                                 output_tokens=usage.get("output_tokens", raw.get("completion_tokens")),
+                                 reported_usd=raw.get("cost"))
+                    if stage in ("route", "check"):
+                        event["reply"] = value.content
                 elif kind == "search":
                     event.update(query=args[0], hits=[label for label, _ in value])
                     if stage == "article":

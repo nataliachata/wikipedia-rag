@@ -2,7 +2,7 @@
 
 Build a dependable standalone Python application for answering questions from local Wikipedia HTML. The goal is to make it possible to tell whether a follow-up search improved an answer, what evidence supports it, how long it took and what it cost.
 
-The design grew out of MIT xPRO Checkpoint 5.1. Course feedback supplies useful failure cases. Keep the product independent of course folders, grading requirements and external checkpoint scripts. This repository should work on its own with locally supplied Wikipedia HTML and a matching index.
+Course feedback supplies useful failure cases. Keep the product independent of course folders, grading requirements and external checkpoint scripts. This repository should work on its own with locally supplied Wikipedia HTML and a matching index.
 
 ## Working with Natalia
 

@@ -51,7 +51,7 @@ def retrieve(query, labels, bm25, collection, embeddings, *, candidate_indices=N
             return []
         candidates = [labels[i] for i in candidate_indices]
         keyword_scores = zip(candidates, bm25.get_batch_scores(tokens, candidate_indices))
-        # The capstone stores article titles in source, newer indexes use chunk IDs.
+        # The source field can contain an article title or a chunk ID.
         sources = sorted({label.rsplit("#", 1)[0] for label in candidates})
         vector_filter = {"where": {"source": {"$in": sources + candidates}}}
         candidate_count = len(candidates)
@@ -240,7 +240,7 @@ def open_collection(index_dir):
     import chromadb
 
     if not (index_dir / "chroma.sqlite3").is_file():
-        raise RuntimeError(f"Index not found at {index_dir}. Run the index command first.")
+        raise RuntimeError(f"Index not found at {index_dir}. Run python -m rag_app.indexing first.")
     client = chromadb.PersistentClient(path=str(index_dir))
     names = sorted(
         n
